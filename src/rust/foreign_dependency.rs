@@ -25,7 +25,8 @@ pub struct ForeignArtifact {
 
 impl ForeignArtifact {
     pub fn verify_bytes(&self, bytes: &[u8]) -> bool {
-        self.size > 0 && self.size == bytes.len() as u64
+        self.size > 0
+            && self.size == bytes.len() as u64
             && self.sha256 == hex::encode(Sha256::digest(bytes))
     }
 }
@@ -55,8 +56,12 @@ pub struct ForeignGraph {
 }
 
 fn token(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 256 && s != "." && s != ".."
-        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    !s.is_empty()
+        && s.len() <= 256
+        && s != "."
+        && s != ".."
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
 fn coordinate_valid(ecosystem: ForeignEcosystem, s: &str) -> bool {
@@ -70,7 +75,8 @@ fn coordinate_valid(ecosystem: ForeignEcosystem, s: &str) -> bool {
 }
 
 fn exact_version(s: &str) -> bool {
-    token(s) && s.bytes().next().is_some_and(|b| b.is_ascii_digit())
+    token(s)
+        && s.bytes().next().is_some_and(|b| b.is_ascii_digit())
         && !s.to_ascii_lowercase().contains("snapshot")
 }
 
@@ -89,19 +95,32 @@ impl ForeignGraph {
         }
         let mut edge_count = 0usize;
         for (key, node) in &self.nodes {
-            if key != &node.coordinate || !coordinate_valid(self.ecosystem, key)
-                || !exact_version(&node.version) || !token(&node.registry_id) {
+            if key != &node.coordinate
+                || !coordinate_valid(self.ecosystem, key)
+                || !exact_version(&node.version)
+                || !token(&node.registry_id)
+            {
                 return Err("invalid foreign package identity");
             }
-            if node.artifact.size == 0 || node.artifact.sha256.len() != 64
-                || !node.artifact.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            if node.artifact.size == 0
+                || node.artifact.sha256.len() != 64
+                || !node
+                    .artifact
+                    .sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
                 return Err("invalid artifact identity");
             }
             edge_count = edge_count.saturating_add(node.dependencies.len());
             if edge_count > 500_000 {
                 return Err("too many dependency edges");
             }
-            if node.dependencies.iter().any(|dep| !self.nodes.contains_key(dep)) {
+            if node
+                .dependencies
+                .iter()
+                .any(|dep| !self.nodes.contains_key(dep))
+            {
                 return Err("dangling dependency edge");
             }
         }
@@ -134,16 +153,23 @@ mod tests {
         let coordinate = match ecosystem {
             ForeignEcosystem::Maven => "org.example:demo:jar",
             ForeignEcosystem::Nuget => "example.demo",
-        }.to_string();
+        }
+        .to_string();
         let node = ForeignNode {
-            coordinate: coordinate.clone(), version: "1.2.3".into(),
+            coordinate: coordinate.clone(),
+            version: "1.2.3".into(),
             registry_id: "fixture".into(),
-            artifact: ForeignArtifact { sha256: hex::encode(Sha256::digest(b"fixture")), size: 7 },
+            artifact: ForeignArtifact {
+                sha256: hex::encode(Sha256::digest(b"fixture")),
+                size: 7,
+            },
             dependencies: BTreeSet::new(),
         };
         ForeignGraph {
-            schema: FOREIGN_GRAPH_SCHEMA_V1.into(), ecosystem,
-            target: "linux-x64".into(), resolver_version: "3.9.9".into(),
+            schema: FOREIGN_GRAPH_SCHEMA_V1.into(),
+            ecosystem,
+            target: "linux-x64".into(),
+            resolver_version: "3.9.9".into(),
             roots: BTreeSet::from([coordinate.clone()]),
             nodes: BTreeMap::from([(coordinate, node)]),
         }
@@ -166,7 +192,12 @@ mod tests {
     #[test]
     fn rejects_unresolved_edges_and_floating_versions() {
         let mut g = graph(ForeignEcosystem::Maven);
-        g.nodes.values_mut().next().unwrap().dependencies.insert("missing".into());
+        g.nodes
+            .values_mut()
+            .next()
+            .unwrap()
+            .dependencies
+            .insert("missing".into());
         assert!(g.validate().is_err());
         let mut g = graph(ForeignEcosystem::Maven);
         g.nodes.values_mut().next().unwrap().version = "1.0-SNAPSHOT".into();
