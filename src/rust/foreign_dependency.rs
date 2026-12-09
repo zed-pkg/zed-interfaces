@@ -74,6 +74,17 @@ fn coordinate_valid(ecosystem: ForeignEcosystem, s: &str) -> bool {
     }
 }
 
+// NuGet's exact project.assets.json target key may include TFM/RID.
+fn target_valid(ecosystem: ForeignEcosystem, target: &str) -> bool {
+    match ecosystem {
+        ForeignEcosystem::Maven => token(target),
+        ForeignEcosystem::Nuget => match target.split_once('/') {
+            Some((tfm, rid)) => token(tfm) && token(rid),
+            None => token(target),
+        },
+    }
+}
+
 fn exact_version(s: &str) -> bool {
     token(s)
         && s.bytes().next().is_some_and(|b| b.is_ascii_digit())
@@ -87,7 +98,7 @@ impl ForeignGraph {
         if self.schema != FOREIGN_GRAPH_SCHEMA_V1 {
             return Err("unsupported foreign graph schema");
         }
-        if !token(&self.target) || !exact_version(&self.resolver_version) {
+        if !target_valid(self.ecosystem, &self.target) || !exact_version(&self.resolver_version) {
             return Err("invalid target or resolver pin");
         }
         if self.roots.is_empty() || self.nodes.len() > 50_000 {
@@ -260,6 +271,17 @@ fn valid_artifact_identity(artifact: &ForeignArtifact) -> bool {
 }
 
 impl ForeignCompilerPlan {
+    /// Stable bytes for a separately trusted lock to pin, including asset order.
+    pub fn canonical_bytes(
+        &self,
+        graph: &ForeignGraph,
+        expected_target: &str,
+        expected_toolchain: &str,
+    ) -> Result<Vec<u8>, &'static str> {
+        self.validate(graph, expected_target, expected_toolchain)?;
+        serde_json::to_vec(self).map_err(|_| "compiler plan serialization failed")
+    }
+
     /// Bind this plan to a previously verified graph and the requested compiler
     /// target/toolchain. This is structural validation, not archive extraction,
     /// resolver attestation, AOT certification, or authorization to execute code.
@@ -420,5 +442,21 @@ mod compiler_plan_tests {
         let mut plan = original;
         plan.runtime[0].artifact.size += 1;
         assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_err());
+    }
+}
+
+
+#[cfg(test)]
+mod target_key_tests {
+    use super::*;
+
+    #[test]
+    fn accepts_exact_nuget_tfm_rid_but_not_ambiguous_keys() {
+        assert!(target_valid(ForeignEcosystem::Nuget, "net10.0/linux-x64"));
+        assert!(target_valid(ForeignEcosystem::Nuget, "net10.0"));
+        for target in ["net10.0/", "/linux-x64", "net10.0/../linux-x64"] {
+            assert!(!target_valid(ForeignEcosystem::Nuget, target));
+        }
+        assert!(!target_valid(ForeignEcosystem::Maven, "net10.0/linux-x64"));
     }
 }
