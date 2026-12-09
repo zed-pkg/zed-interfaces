@@ -16,6 +16,7 @@ pub mod environment;
 pub mod environment_lock;
 pub mod environment_v2;
 pub mod excludes;
+pub mod foreign_dependency;
 pub mod git_cli_install;
 pub mod inspection;
 pub mod language;
