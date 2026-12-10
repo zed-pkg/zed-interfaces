@@ -338,10 +338,11 @@ impl ForeignCompilerPlan {
                         }
                     }
                 }
-                if let Some(prior) = identities.insert(key, &asset.artifact) {
-                    if prior != &asset.artifact {
-                        return Err("compiler asset identity drift");
-                    }
+                if identities
+                    .insert(key, &asset.artifact)
+                    .is_some_and(|prior| prior != &asset.artifact)
+                {
+                    return Err("compiler asset identity drift");
                 }
             }
         }
