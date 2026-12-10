@@ -267,9 +267,7 @@ mod tests {
                 }
             }
             for roots in 1usize..8 {
-                let expected = (0..3).all(|j| {
-                    (0..3).any(|i| roots & (1 << i) != 0 && reach[i][j])
-                });
+                let expected = (0..3).all(|j| (0..3).any(|i| roots & (1 << i) != 0 && reach[i][j]));
                 let mut candidate = template.clone();
                 candidate.nodes = nodes.clone();
                 candidate.roots = IDS
