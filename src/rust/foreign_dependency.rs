@@ -218,6 +218,71 @@ mod tests {
         assert!(g.validate().is_err());
     }
 
+    // Exhaust every directed graph over three nodes (including self edges)
+    // and every nonempty root set. Floyd-Warshall is independent of the
+    // production stack traversal; cycles are valid when fully reachable.
+    #[test]
+    fn graph_closure_exhaustive_three_nodes() {
+        const IDS: [&str; 3] = ["example.a", "example.b", "example.c"];
+        let template = graph(ForeignEcosystem::Nuget);
+        let artifact = template.nodes.values().next().unwrap().artifact.clone();
+        let mut cases = 0;
+        for edges in 0usize..512 {
+            let nodes = IDS
+                .iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let dependencies = IDS
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| edges & (1 << (i * 3 + j)) != 0)
+                        .map(|(_, dep)| (*dep).to_string())
+                        .collect();
+                    (
+                        (*id).to_string(),
+                        ForeignNode {
+                            coordinate: (*id).to_string(),
+                            version: "1.0.0".into(),
+                            registry_id: "fixture".into(),
+                            artifact: artifact.clone(),
+                            dependencies,
+                        },
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            let mut reach = [[false; 3]; 3];
+            for (i, row) in reach.iter_mut().enumerate() {
+                for (j, cell) in row.iter_mut().enumerate() {
+                    *cell = i == j || edges & (1 << (i * 3 + j)) != 0;
+                }
+            }
+            for k in 0..3 {
+                let through = reach[k];
+                for row in &mut reach {
+                    if row[k] {
+                        for (cell, reachable) in row.iter_mut().zip(through) {
+                            *cell |= reachable;
+                        }
+                    }
+                }
+            }
+            for roots in 1usize..8 {
+                let expected = (0..3).all(|j| (0..3).any(|i| roots & (1 << i) != 0 && reach[i][j]));
+                let mut candidate = template.clone();
+                candidate.nodes = nodes.clone();
+                candidate.roots = IDS
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| roots & (1 << i) != 0)
+                    .map(|(_, id)| (*id).to_string())
+                    .collect();
+                assert_eq!(candidate.validate().is_ok(), expected);
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 3584);
+    }
+
     #[test]
     fn rejects_missing_root_and_unknown_schema() {
         let mut g = graph(ForeignEcosystem::Nuget);
@@ -353,6 +418,54 @@ impl ForeignCompilerPlan {
     }
 }
 
+/// Candidate trusted lock pin for one foreign target. Not yet a deployed
+/// Lockfile field; old readers must not silently ignore foreign pins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForeignLockPin {
+    pub ecosystem: ForeignEcosystem,
+    pub target: String,
+    pub toolchain_version: String,
+    pub graph_sha256: String,
+    pub compiler_plan_sha256: String,
+}
+
+impl ForeignLockPin {
+    /// Resolve/update only: derive the pin from a validated selection.
+    pub fn from_resolution(
+        graph: &ForeignGraph,
+        plan: &ForeignCompilerPlan,
+        expected_target: &str,
+        expected_toolchain: &str,
+    ) -> Result<Self, &'static str> {
+        let graph_sha256 = hex::encode(Sha256::digest(graph.canonical_bytes()?));
+        let plan_bytes = plan.canonical_bytes(graph, expected_target, expected_toolchain)?;
+        Ok(Self {
+            ecosystem: graph.ecosystem,
+            target: expected_target.into(),
+            toolchain_version: expected_toolchain.into(),
+            graph_sha256,
+            compiler_plan_sha256: hex::encode(Sha256::digest(plan_bytes)),
+        })
+    }
+
+    /// Frozen admission: self must originate from a trusted committed lock,
+    /// not the incoming plan. Does not verify materialized bytes.
+    pub fn verify(
+        &self,
+        graph: &ForeignGraph,
+        plan: &ForeignCompilerPlan,
+        expected_target: &str,
+        expected_toolchain: &str,
+    ) -> Result<(), &'static str> {
+        let observed = Self::from_resolution(graph, plan, expected_target, expected_toolchain)?;
+        if &observed != self {
+            return Err("foreign lock pin mismatch");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod compiler_plan_tests {
     use super::*;
@@ -422,6 +535,28 @@ mod compiler_plan_tests {
         let original = serde_json::to_vec(&plan).unwrap();
         plan.compile.reverse();
         assert_ne!(original, serde_json::to_vec(&plan).unwrap());
+    }
+
+    #[test]
+    fn lock_pin_binds_ordered_assets_and_graph() {
+        let (mut graph, mut plan) = fixture(ForeignEcosystem::Nuget);
+        let mut second = plan.compile[0].clone();
+        second.member = Some("lib/net10.0/Second.dll".into());
+        plan.compile.push(second);
+        let pin = ForeignLockPin::from_resolution(&graph, &plan, "linux-x64", "25.0.1").unwrap();
+        let saved = pin.clone();
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_ok());
+        plan.compile.reverse();
+        assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_ok());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_err());
+        plan.compile.reverse();
+        assert!(pin.verify(&graph, &plan, "win-x64", "25.0.1").is_err());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.2").is_err());
+        graph.nodes.values_mut().next().unwrap().version = "1.2.4".into();
+        plan.graph_sha256 = hex::encode(Sha256::digest(graph.canonical_bytes().unwrap()));
+        assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_ok());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_err());
+        assert_eq!(pin, saved);
     }
 
     #[test]
