@@ -218,6 +218,73 @@ mod tests {
         assert!(g.validate().is_err());
     }
 
+    // Exhaust every directed graph over three nodes (including self edges)
+    // and every nonempty root set. Floyd-Warshall is independent of the
+    // production stack traversal; cycles are valid when fully reachable.
+    #[test]
+    fn graph_closure_exhaustive_three_nodes() {
+        const IDS: [&str; 3] = ["example.a", "example.b", "example.c"];
+        let template = graph(ForeignEcosystem::Nuget);
+        let artifact = template.nodes.values().next().unwrap().artifact.clone();
+        let mut cases = 0;
+        for edges in 0usize..512 {
+            let nodes = IDS
+                .iter()
+                .enumerate()
+                .map(|(i, id)| {
+                    let dependencies = IDS
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| edges & (1 << (i * 3 + j)) != 0)
+                        .map(|(_, dep)| (*dep).to_string())
+                        .collect();
+                    (
+                        (*id).to_string(),
+                        ForeignNode {
+                            coordinate: (*id).to_string(),
+                            version: "1.0.0".into(),
+                            registry_id: "fixture".into(),
+                            artifact: artifact.clone(),
+                            dependencies,
+                        },
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            let mut reach = [[false; 3]; 3];
+            for (i, row) in reach.iter_mut().enumerate() {
+                for (j, cell) in row.iter_mut().enumerate() {
+                    *cell = i == j || edges & (1 << (i * 3 + j)) != 0;
+                }
+            }
+            for k in 0..3 {
+                let through = reach[k];
+                for row in &mut reach {
+                    if row[k] {
+                        for (cell, reachable) in row.iter_mut().zip(through) {
+                            *cell |= reachable;
+                        }
+                    }
+                }
+            }
+            for roots in 1usize..8 {
+                let expected = (0..3).all(|j| {
+                    (0..3).any(|i| roots & (1 << i) != 0 && reach[i][j])
+                });
+                let mut candidate = template.clone();
+                candidate.nodes = nodes.clone();
+                candidate.roots = IDS
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| roots & (1 << i) != 0)
+                    .map(|(_, id)| (*id).to_string())
+                    .collect();
+                assert_eq!(candidate.validate().is_ok(), expected);
+                cases += 1;
+            }
+        }
+        assert_eq!(cases, 3584);
+    }
+
     #[test]
     fn rejects_missing_root_and_unknown_schema() {
         let mut g = graph(ForeignEcosystem::Nuget);
