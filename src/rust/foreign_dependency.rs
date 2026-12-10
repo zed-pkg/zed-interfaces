@@ -353,6 +353,54 @@ impl ForeignCompilerPlan {
     }
 }
 
+/// Candidate trusted lock pin for one foreign target. Not yet a deployed
+/// Lockfile field; old readers must not silently ignore foreign pins.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForeignLockPin {
+    pub ecosystem: ForeignEcosystem,
+    pub target: String,
+    pub toolchain_version: String,
+    pub graph_sha256: String,
+    pub compiler_plan_sha256: String,
+}
+
+impl ForeignLockPin {
+    /// Resolve/update only: derive the pin from a validated selection.
+    pub fn from_resolution(
+        graph: &ForeignGraph,
+        plan: &ForeignCompilerPlan,
+        expected_target: &str,
+        expected_toolchain: &str,
+    ) -> Result<Self, &'static str> {
+        let graph_sha256 = hex::encode(Sha256::digest(graph.canonical_bytes()?));
+        let plan_bytes = plan.canonical_bytes(graph, expected_target, expected_toolchain)?;
+        Ok(Self {
+            ecosystem: graph.ecosystem,
+            target: expected_target.into(),
+            toolchain_version: expected_toolchain.into(),
+            graph_sha256,
+            compiler_plan_sha256: hex::encode(Sha256::digest(plan_bytes)),
+        })
+    }
+
+    /// Frozen admission: self must originate from a trusted committed lock,
+    /// not the incoming plan. Does not verify materialized bytes.
+    pub fn verify(
+        &self,
+        graph: &ForeignGraph,
+        plan: &ForeignCompilerPlan,
+        expected_target: &str,
+        expected_toolchain: &str,
+    ) -> Result<(), &'static str> {
+        let observed = Self::from_resolution(graph, plan, expected_target, expected_toolchain)?;
+        if &observed != self {
+            return Err("foreign lock pin mismatch");
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod compiler_plan_tests {
     use super::*;
@@ -422,6 +470,28 @@ mod compiler_plan_tests {
         let original = serde_json::to_vec(&plan).unwrap();
         plan.compile.reverse();
         assert_ne!(original, serde_json::to_vec(&plan).unwrap());
+    }
+
+    #[test]
+    fn lock_pin_binds_ordered_assets_and_graph() {
+        let (mut graph, mut plan) = fixture(ForeignEcosystem::Nuget);
+        let mut second = plan.compile[0].clone();
+        second.member = Some("lib/net10.0/Second.dll".into());
+        plan.compile.push(second);
+        let pin = ForeignLockPin::from_resolution(&graph, &plan, "linux-x64", "25.0.1").unwrap();
+        let saved = pin.clone();
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_ok());
+        plan.compile.reverse();
+        assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_ok());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_err());
+        plan.compile.reverse();
+        assert!(pin.verify(&graph, &plan, "win-x64", "25.0.1").is_err());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.2").is_err());
+        graph.nodes.values_mut().next().unwrap().version = "1.2.4".into();
+        plan.graph_sha256 = hex::encode(Sha256::digest(graph.canonical_bytes().unwrap()));
+        assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_ok());
+        assert!(pin.verify(&graph, &plan, "linux-x64", "25.0.1").is_err());
+        assert_eq!(pin, saved);
     }
 
     #[test]
