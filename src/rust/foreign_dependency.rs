@@ -229,7 +229,6 @@ mod tests {
     }
 }
 
-
 /// A portable compiler input plan, distinct from local filesystem materialization.
 /// The installer must verify the package archive and the selected member bytes
 /// before exposing any of these assets to a compiler.
@@ -261,13 +260,18 @@ pub struct ForeignCompilerPlan {
 fn valid_member(member: &str) -> bool {
     !member.is_empty()
         && member.len() <= 4096
-        && member.split('/').all(|part| token(part) && !part.ends_with('.'))
+        && member
+            .split('/')
+            .all(|part| token(part) && !part.ends_with('.'))
 }
 
 fn valid_artifact_identity(artifact: &ForeignArtifact) -> bool {
     artifact.size > 0
         && artifact.sha256.len() == 64
-        && artifact.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && artifact
+            .sha256
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 impl ForeignCompilerPlan {
@@ -314,7 +318,10 @@ impl ForeignCompilerPlan {
             }
             let mut seen = BTreeSet::new();
             for asset in assets {
-                let node = graph.nodes.get(&asset.package).ok_or("unknown asset package")?;
+                let node = graph
+                    .nodes
+                    .get(&asset.package)
+                    .ok_or("unknown asset package")?;
                 let key = (&asset.package, &asset.member);
                 if !seen.insert(key) || !valid_artifact_identity(&asset.artifact) {
                     return Err("duplicate or invalid compiler asset");
@@ -353,7 +360,8 @@ mod compiler_plan_tests {
         let package = match ecosystem {
             ForeignEcosystem::Maven => "org.example:demo:jar",
             ForeignEcosystem::Nuget => "example.demo",
-        }.to_string();
+        }
+        .to_string();
         let artifact = ForeignArtifact {
             sha256: hex::encode(Sha256::digest(b"archive")),
             size: 7,
@@ -364,13 +372,16 @@ mod compiler_plan_tests {
             target: "linux-x64".into(),
             resolver_version: "3.9.9".into(),
             roots: BTreeSet::from([package.clone()]),
-            nodes: BTreeMap::from([(package.clone(), ForeignNode {
-                coordinate: package.clone(),
-                version: "1.2.3".into(),
-                registry_id: "fixture".into(),
-                artifact: artifact.clone(),
-                dependencies: BTreeSet::new(),
-            })]),
+            nodes: BTreeMap::from([(
+                package.clone(),
+                ForeignNode {
+                    coordinate: package.clone(),
+                    version: "1.2.3".into(),
+                    registry_id: "fixture".into(),
+                    artifact: artifact.clone(),
+                    dependencies: BTreeSet::new(),
+                },
+            )]),
         };
         let asset = ForeignCompilerAsset {
             package,
@@ -444,7 +455,6 @@ mod compiler_plan_tests {
         assert!(plan.validate(&graph, "linux-x64", "25.0.1").is_err());
     }
 }
-
 
 #[cfg(test)]
 mod target_key_tests {
