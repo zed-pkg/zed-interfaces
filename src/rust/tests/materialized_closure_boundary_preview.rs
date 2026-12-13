@@ -36,7 +36,8 @@ fn check_context(
         nodes,
         provenance,
         ..
-    } = &document.graph else {
+    } = &document.graph
+    else {
         return Err(Rejection::Scope);
     };
     if *completeness != DependencyGraphCompleteness::Complete {
@@ -69,7 +70,9 @@ fn fixture(name: &str) -> DependencyGraphDocument {
 }
 
 fn canonical(document: &DependencyGraphDocument) -> Vec<u8> {
-    document.canonical_document_bytes().expect("canonical fixture")
+    document
+        .canonical_document_bytes()
+        .expect("canonical fixture")
 }
 
 fn expected(document: &DependencyGraphDocument) -> &str {
@@ -79,7 +82,10 @@ fn expected(document: &DependencyGraphDocument) -> &str {
 #[test]
 fn complete_canonical_graph_matches_independent_context() {
     let graph = fixture("diamond");
-    assert_eq!(check_context(&canonical(&graph), expected(&graph), LOCK, TARGET), Ok(()));
+    assert_eq!(
+        check_context(&canonical(&graph), expected(&graph), LOCK, TARGET),
+        Ok(())
+    );
 }
 
 #[test]
@@ -90,7 +96,9 @@ fn digest_valid_graph_with_missing_edge_is_not_expected_graph() {
         // The other branch of the diamond still reaches the shared package.
         edges.pop().expect("diamond has edges");
     }
-    let offered = offered.finalize().expect("structurally valid different graph");
+    let offered = offered
+        .finalize()
+        .expect("structurally valid different graph");
     offered.verify_digest().expect("self-consistent digest");
     assert_ne!(expected(&trusted), expected(&offered));
     assert_eq!(
@@ -130,7 +138,9 @@ fn absent_artifact_identity_rejects_even_with_matching_digest() {
     if let DependencyGraphData::Resolved { nodes, .. } = &mut graph.graph {
         nodes.first_mut().expect("node").artifact_digest = None;
     }
-    let graph = graph.finalize().expect("graph allows missing artifact identity");
+    let graph = graph
+        .finalize()
+        .expect("graph allows missing artifact identity");
     assert_eq!(
         check_context(&canonical(&graph), expected(&graph), LOCK, TARGET),
         Err(Rejection::MissingArtifact)
@@ -153,8 +163,12 @@ fn registry_identity_is_not_an_alias() {
     let graph = fixture("duplicate-registries");
     let mut offered = graph.clone();
     if let DependencyGraphData::Resolved { nodes, edges, .. } = &mut offered.graph {
-        let a = nodes.iter().find(|node| node.id.name == "util")
-            .expect("util fixture").id.clone();
+        let a = nodes
+            .iter()
+            .find(|node| node.id.name == "util")
+            .expect("util fixture")
+            .id
+            .clone();
         nodes.retain(|node| node.id != a);
         edges.retain(|edge| edge.from != a && edge.to != a);
     }
