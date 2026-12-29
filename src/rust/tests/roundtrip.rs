@@ -231,6 +231,7 @@ fn lockfile_roundtrip() {
     let mut lock = Lockfile::default();
     lock.upsert(LockedPackage {
         org: "acme".into(),
+        project: None,
         name: "http-kit".into(),
         version: "1.2.0".into(),
         sha256: "ab".repeat(32),

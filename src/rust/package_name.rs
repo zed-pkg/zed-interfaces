@@ -202,6 +202,15 @@ pub fn is_package_name_part(part: &str) -> bool {
         })
 }
 
+/// The identity that Zed prints, compares and locks: `@org.project.name`, or
+/// `org/name` for an older two-level package.
+pub fn package_identity(org: &str, project: Option<&str>, name: &str) -> String {
+    match project {
+        Some(project) => format!("@{org}.{project}.{name}"),
+        None => format!("{org}/{name}"),
+    }
+}
+
 fn spell(level: &str) -> Cow<'_, str> {
     if level.contains('.') {
         Cow::Owned(format!("'{level}'"))

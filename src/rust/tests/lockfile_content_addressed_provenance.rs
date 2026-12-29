@@ -8,6 +8,7 @@ const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 fn package(revision: Option<&str>) -> LockedPackage {
     LockedPackage {
         org: "zed-pkg".to_string(),
+        project: None,
         name: "fixture".to_string(),
         version: "1.2.3".to_string(),
         sha256: DIGEST.to_string(),

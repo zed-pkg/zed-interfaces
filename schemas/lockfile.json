@@ -68,12 +68,20 @@
         "name": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
         },
         "org": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "project": {
+          "description": "Middle level of a three-level name, `@org.project.name`. Absent for an\nolder two-level `org/name` package, whose levels allow no underscore.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
         },
         "sha256": {
           "description": "Canonical lowercase hex sha256 of the artifact archive; also its store address.",
