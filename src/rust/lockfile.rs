@@ -8,7 +8,7 @@ use crate::manifest::is_slug;
 use crate::native_dependency::NativeDependencyLock;
 use crate::native_registry::NativeRegistry;
 use crate::nix::NixAdapterRecord;
-use crate::package_name::{is_package_name_part, package_identity};
+use crate::package_name::{is_package_name_part, package_identity, package_wire_name};
 
 type NativeDependencyKey = (NativeRegistry, String);
 type NixAdapterKey = (String, String, String, Option<String>, u8, String, String);
@@ -108,6 +108,10 @@ pub struct LockedPackage {
     /// was resolved. Frozen restores do not re-verify signatures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing_key: Option<String>,
+    /// True when this version was found on GitHub while the registry was
+    /// down, and the person allowed that. The registry never vouched for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unverified: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -189,7 +193,16 @@ impl Lockfile {
             .find(|package| package.is_two_level(org, name))
     }
 
-    /// Insert or replace the entry for `org/name`, keeping entries sorted.
+    /// Return the entry with this [`full_name`](LockedPackage::full_name),
+    /// whether it has two levels or three.
+    pub fn find_by_name(&self, full_name: &str) -> Option<&LockedPackage> {
+        self.packages
+            .iter()
+            .find(|package| package.full_name() == full_name)
+    }
+
+    /// Insert or replace the entry with the same full name, keeping entries
+    /// sorted.
     pub fn upsert(&mut self, package: LockedPackage) {
         self.packages
             .retain(|existing| existing.full_name() != package.full_name());
@@ -427,7 +440,7 @@ impl LockedPackage {
     pub fn mirror_coordinate(&self) -> crate::mirror::MirrorCoordinateV1<'_> {
         crate::mirror::MirrorCoordinateV1 {
             org: &self.org,
-            name: &self.name,
+            name: package_wire_name(self.project.as_deref(), &self.name),
             version: &self.version,
             sha256: &self.sha256,
             format: self.format,
@@ -594,6 +607,7 @@ source = "file:///tmp/registry"
             mirrors: Vec::new(),
             signed_by: None,
             signing_key: None,
+            unverified: false,
         }
     }
 
@@ -811,7 +825,13 @@ source = "file:///tmp/registry"
         for identity in ["org", "name"] {
             assert_eq!(
                 package["properties"][identity]["pattern"],
-                r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+                r"^[a-z0-9][a-z0-9_-]*$"
+            );
+        }
+        for optional in ["project", "unverified"] {
+            assert!(
+                !names.contains(optional),
+                "older lockfiles have no {optional}"
             );
         }
     }

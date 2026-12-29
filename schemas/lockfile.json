@@ -115,6 +115,10 @@
           "type": "string",
           "minLength": 1
         },
+        "unverified": {
+          "description": "True when this version was found on GitHub while the registry was\ndown, and the person allowed that. The registry never vouched for it.",
+          "type": "boolean"
+        },
         "vcs_commit": {
           "description": "Exact immutable source revision associated with the published artifact.\nThe optional Rust representation preserves API compatibility for\nbuilders. Parsing and JSON Schema validation require an explicit value;\nthe canonical writer upgrades a legacy in-memory `None` to the exact\ncontent-addressed `artifact-sha256:<digest>` revision before emission.",
           "type": "string",

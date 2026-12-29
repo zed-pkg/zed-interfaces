@@ -2902,9 +2902,8 @@ impl Manifest {
                 Err(ManifestError::InvalidTarget(
                     requested.to_string(),
                     format!(
-                        "package `{}/{}` publishes no such target; it provides: {}",
-                        self.package.org,
-                        self.package.name,
+                        "package `{}` publishes no such target; it provides: {}",
+                        self.full_name(),
                         available.join(", ")
                     ),
                 ))
@@ -2931,9 +2930,8 @@ impl Manifest {
             ManifestError::InvalidTarget(
                 requested.to_string(),
                 format!(
-                    "package `{}/{}` publishes no such target; it provides: {}",
-                    self.package.org,
-                    self.package.name,
+                    "package `{}` publishes no such target; it provides: {}",
+                    self.full_name(),
                     available.join(", ")
                 ),
             )
@@ -2963,9 +2961,8 @@ impl Manifest {
             ManifestError::InvalidTarget(
                 requested.to_string(),
                 format!(
-                    "package `{}/{}` publishes no such target; it provides: {}",
-                    self.package.org,
-                    self.package.name,
+                    "package `{}` publishes no such target; it provides: {}",
+                    self.full_name(),
                     available.join(", ")
                 ),
             )

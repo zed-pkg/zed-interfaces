@@ -37,6 +37,7 @@ fn locked(name: &str, version: &str, sha256: &str) -> LockedPackage {
         mirrors: Vec::new(),
         signed_by: None,
         signing_key: None,
+        unverified: false,
     }
 }
 

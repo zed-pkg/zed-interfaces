@@ -243,6 +243,7 @@ fn lockfile_roundtrip() {
         mirrors: Vec::new(),
         signed_by: None,
         signing_key: None,
+        unverified: false,
     });
 
     let text = lock.to_toml_string().unwrap();
