@@ -205,8 +205,13 @@ pub struct VersionMetadata {
     pub vcs_commit: Option<String>,
     /// Absolute or registry-relative URL the artifact can be fetched from.
     pub download_url: String,
-    /// RFC 3339 timestamp.
+    /// RFC 3339 time that the publisher wrote. Signatures cover it, so a
+    /// registry never changes it.
     pub published_at: String,
+    /// RFC 3339 time on the registry's own clock. Decides how old a release
+    /// is, because a publisher could date `published_at` back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_received_at: Option<String>,
     #[serde(default)]
     pub yanked: bool,
     /// Alternate fetch locations (public R2, GitHub Release) so a client that

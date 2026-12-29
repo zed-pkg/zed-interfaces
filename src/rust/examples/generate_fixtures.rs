@@ -124,6 +124,7 @@ fn main() {
                 vcs_commit: Some("c".repeat(40)),
                 download_url: "/v1/artifacts/abc".into(),
                 published_at: "2026-08-06T00:00:00Z".into(),
+                registry_received_at: Some("2026-08-06T00:00:01Z".into()),
                 format: ArtifactFormat::TarGz,
                 yanked: false,
                 mirrors: Vec::new(),
