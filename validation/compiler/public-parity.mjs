@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
-export const VALIDATOR_REVISION = '813d5f021e02574f529a9553b670719f8f10d02c';
+export const VALIDATOR_REVISION = '4cf581a45a9995e6a6adfd67be89759030a7c7c0';
 export const PUBLIC_MODELS = Object.freeze(['RequestMeta', 'PageQuery', 'ProblemDetails']);
 export const DECLARATIONS = Object.freeze([...PUBLIC_MODELS, 'PublicValidationContract']);
 const here = resolve(import.meta.dirname, '../..');

@@ -8,7 +8,7 @@
   "evidenceScope": "repository-local-canary-only",
   "validator": {
     "repository": "ORESoftware/typespec-json-schema-validator",
-    "actionCommit": "813d5f021e02574f529a9553b670719f8f10d02c",
+    "actionCommit": "4cf581a45a9995e6a6adfd67be89759030a7c7c0",
     "contractIrSchema": "ores.typespec-json-schema-validator.contract-ir/v1"
   },
   "authorityModel": {
