@@ -41,13 +41,13 @@ jobs:
       - name: Set up tested Node runtime
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 22.16.0
+          node-version: 22.18.0
 
       - name: Run semantic source-identity admission fixtures
         run: node schema-authority-canary/vcs-source-identity-v1/semantic-admission.mjs
 
       - name: Compare independently authored peer authorities
-        uses: ORESoftware/typespec-json-schema-validator@813d5f021e02574f529a9553b670719f8f10d02c
+        uses: ORESoftware/typespec-json-schema-validator@4cf581a45a9995e6a6adfd67be89759030a7c7c0
         with:
           typespec: schema-authority-canary/vcs-source-identity-v1/main.tsp
           schema: schema-authority-canary/vcs-source-identity-v1/authored.schema.json

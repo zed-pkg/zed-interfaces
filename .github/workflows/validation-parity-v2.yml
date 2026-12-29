@@ -38,17 +38,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: ORESoftware/typespec-json-schema-validator
-          ref: 813d5f021e02574f529a9553b670719f8f10d02c
+          ref: 4cf581a45a9995e6a6adfd67be89759030a7c7c0
           path: .deps/typespec-json-schema-validator
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22.16.0"
+          node-version: "22.18.0"
       - name: Audit and install the locked canonical compiler and CLI native addon
         env:
           TSJSV_NPM_AUDIT_RECEIPT: ${{ runner.temp }}/tjsv-npm-audit-receipt.json
         run: |
-          test "$(git -C .deps/typespec-json-schema-validator rev-parse HEAD)" = 813d5f021e02574f529a9553b670719f8f10d02c
+          test "$(git -C .deps/typespec-json-schema-validator rev-parse HEAD)" = 4cf581a45a9995e6a6adfd67be89759030a7c7c0
           git -C .deps/typespec-json-schema-validator diff --exit-code HEAD
           node .deps/typespec-json-schema-validator/scripts/npm-audit-gate.mjs
           npm ci --prefix .deps/typespec-json-schema-validator

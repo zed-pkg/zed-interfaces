@@ -36,7 +36,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - name: Compare independent package-security authorities
-        uses: ORESoftware/typespec-json-schema-validator@813d5f021e02574f529a9553b670719f8f10d02c
+        uses: ORESoftware/typespec-json-schema-validator@4cf581a45a9995e6a6adfd67be89759030a7c7c0
         with:
           typespec: validation/package-security/main.tsp
           schema: validation/package-security/authored.schema.json
@@ -48,7 +48,7 @@ jobs:
           max_probes: "256"
           quiet: "true"
       - name: Verify complete package-security declaration scope
-        uses: ORESoftware/typespec-json-schema-validator/actions/verify-contract-ir@813d5f021e02574f529a9553b670719f8f10d02c
+        uses: ORESoftware/typespec-json-schema-validator/actions/verify-contract-ir@4cf581a45a9995e6a6adfd67be89759030a7c7c0
         with:
           contract_ir: .typespec-json-schema-validator/package-security/contract-ir.json
           report: .typespec-json-schema-validator/package-security/report.json
