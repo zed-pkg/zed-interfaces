@@ -58,6 +58,7 @@ fn main() {
                 "minimal",
                 PackageMetadata {
                     org: "acme".into(),
+                    project: None,
                     name: "http-kit".into(),
                     vcs: Vcs::Git,
                     repo_url: "https://github.com/acme/http-kit".into(),
@@ -71,9 +72,27 @@ fn main() {
                 },
             ),
             (
+                "three_levels",
+                PackageMetadata {
+                    org: "acme".into(),
+                    project: Some("net".into()),
+                    name: "http_cli".into(),
+                    vcs: Vcs::Git,
+                    repo_url: "https://github.com/acme/net".into(),
+                    description: None,
+                    latest: Some("1.4.2".into()),
+                    versions: vec!["1.4.2".into()],
+                    version_scheme: VersionScheme::default(),
+                    tags: Vec::new(),
+                    mirrors: Vec::new(),
+                    signing_keys: Vec::new(),
+                },
+            ),
+            (
                 "full",
                 PackageMetadata {
                     org: "acme".into(),
+                    project: None,
                     name: "http-kit".into(),
                     vcs: Vcs::Jj,
                     repo_url: "https://github.com/acme/http-kit".into(),
@@ -96,6 +115,7 @@ fn main() {
             "published",
             VersionMetadata {
                 org: "acme".into(),
+                project: None,
                 name: "http-kit".into(),
                 version: "1.0.0".into(),
                 sha256: "e".repeat(64),
@@ -179,6 +199,7 @@ fn main() {
 
     let summary = PackageSummary {
         org: "acme".into(),
+        project: None,
         name: "http-kit".into(),
         description: Some("An HTTP kit".into()),
         latest: Some("1.0.0".into()),
@@ -301,6 +322,7 @@ fn main() {
                 "publish",
                 serde_json::to_value(PublishResponse {
                     org: "acme".into(),
+                    project: None,
                     name: "http-kit".into(),
                     version: "1.0.0".into(),
                     sha256: "e".repeat(64),
@@ -330,6 +352,7 @@ fn main() {
                 "yank_response",
                 serde_json::to_value(YankResponse {
                     org: "acme".into(),
+                    project: None,
                     name: "http-kit".into(),
                     version: "1.0.0".into(),
                     yanked: true,
@@ -363,6 +386,7 @@ fn main() {
                 serde_json::to_value(SemanticSearchResponse {
                     items: vec![SemanticHit {
                         org: "acme".into(),
+                        project: None,
                         name: "http-kit".into(),
                         description: None,
                         distance: 0.25,

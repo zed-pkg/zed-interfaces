@@ -5,6 +5,8 @@
 export interface YankResponse {
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   readonly version: string;
   readonly yanked: boolean;
 }

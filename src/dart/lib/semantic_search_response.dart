@@ -8,6 +8,7 @@ class SemanticHit {
     required this.distance,
     required this.name,
     required this.org,
+    this.project,
     this.tags,
   });
 
@@ -16,6 +17,7 @@ class SemanticHit {
     distance: (json['distance'] as num).toDouble(),
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
   );
 
@@ -28,6 +30,9 @@ class SemanticHit {
 
   final String org;
 
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
   final List<String>? tags;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -35,6 +40,7 @@ class SemanticHit {
     'distance': distance,
     'name': name,
     'org': org,
+    'project': project,
     'tags': tags,
   };
 }

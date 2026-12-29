@@ -11,6 +11,8 @@ export interface PackageMetadata {
   readonly mirrors?: readonly MirrorDescriptorV1[];
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   readonly repo_url: string;
   /** Publisher keys consumers pin on first resolve. */
   readonly signing_keys?: readonly PublisherKeyV1[];

@@ -60,6 +60,7 @@ class VersionMetadata {
     this.mirrors,
     required this.name,
     required this.org,
+    this.project,
     required this.publishedAt,
     required this.sha256,
     this.signatures,
@@ -78,6 +79,7 @@ class VersionMetadata {
     mirrors: (json['mirrors'] as List<dynamic>?)?.map((e) => MirrorDescriptorV1.fromJson(e as Map<String, dynamic>)).toList(),
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     publishedAt: json['published_at'] as String,
     sha256: json['sha256'] as String,
     signatures: (json['signatures'] as List<dynamic>?)?.map((e) => DetachedSignatureV1.fromJson(e as Map<String, dynamic>)).toList(),
@@ -104,6 +106,9 @@ class VersionMetadata {
 
   final String org;
 
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
   /// RFC 3339 timestamp.
   final String publishedAt;
 
@@ -129,6 +134,7 @@ class VersionMetadata {
     'mirrors': mirrors?.map((e) => e.toJson()).toList(),
     'name': name,
     'org': org,
+    'project': project,
     'published_at': publishedAt,
     'sha256': sha256,
     'signatures': signatures?.map((e) => e.toJson()).toList(),

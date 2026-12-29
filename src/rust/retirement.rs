@@ -89,6 +89,9 @@ pub struct RetireRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RetireResponse {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

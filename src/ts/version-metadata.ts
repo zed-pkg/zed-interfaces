@@ -26,6 +26,8 @@ export interface VersionMetadata {
   readonly mirrors?: readonly MirrorDescriptorV1[];
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   /** RFC 3339 timestamp. */
   readonly published_at: string;
   readonly sha256: string;

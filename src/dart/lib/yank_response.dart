@@ -6,6 +6,7 @@ class YankResponse {
   const YankResponse({
     required this.name,
     required this.org,
+    this.project,
     required this.version,
     required this.yanked,
   });
@@ -13,6 +14,7 @@ class YankResponse {
   factory YankResponse.fromJson(Map<String, dynamic> json) => YankResponse(
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     version: json['version'] as String,
     yanked: json['yanked'] as bool,
   );
@@ -21,6 +23,9 @@ class YankResponse {
 
   final String org;
 
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
   final String version;
 
   final bool yanked;
@@ -28,6 +33,7 @@ class YankResponse {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'name': name,
     'org': org,
+    'project': project,
     'version': version,
     'yanked': yanked,
   };

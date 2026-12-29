@@ -11,6 +11,7 @@ class PackageMetadata {
     this.mirrors,
     required this.name,
     required this.org,
+    this.project,
     required this.repoUrl,
     this.signingKeys,
     this.tags,
@@ -25,6 +26,7 @@ class PackageMetadata {
     mirrors: (json['mirrors'] as List<dynamic>?)?.map((e) => MirrorDescriptorV1.fromJson(e as Map<String, dynamic>)).toList(),
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     repoUrl: json['repo_url'] as String,
     signingKeys: (json['signing_keys'] as List<dynamic>?)?.map((e) => PublisherKeyV1.fromJson(e as Map<String, dynamic>)).toList(),
     tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
@@ -43,6 +45,9 @@ class PackageMetadata {
   final String name;
 
   final String org;
+
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
 
   final String repoUrl;
 
@@ -66,6 +71,7 @@ class PackageMetadata {
     'mirrors': mirrors?.map((e) => e.toJson()).toList(),
     'name': name,
     'org': org,
+    'project': project,
     'repo_url': repoUrl,
     'signing_keys': signingKeys?.map((e) => e.toJson()).toList(),
     'tags': tags,
