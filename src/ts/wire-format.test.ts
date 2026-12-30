@@ -71,6 +71,9 @@ test("PackageMetadata: serde omitted every optional key", () => {
   const { minimal } = fixture<{ minimal: PackageMetadata }>("package-metadata");
   assert.equal("version_scheme" in minimal, false);
   assert.equal("description" in minimal, false);
+  assert.equal("project" in minimal, false);
+  const { three_levels } = fixture<{ three_levels: PackageMetadata }>("package-metadata");
+  assert.equal(three_levels.project, "net");
   assert.equal(minimal.version_scheme ?? "semver", "semver");
 });
 

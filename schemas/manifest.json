@@ -30,7 +30,7 @@
       }
     },
     "dependencies": {
-      "description": "Dependencies keyed by `org/name`, valued by a semver requirement.",
+      "description": "Dependencies keyed by `@org.project.name` or `org/name`, valued by a semver requirement.",
       "type": "object",
       "additionalProperties": {
         "type": "string"
@@ -722,16 +722,24 @@
           ]
         },
         "name": {
-          "description": "Package name, unique within the org. Lowercase slug.",
+          "description": "Package name, unique within the project, or within the org of a\ntwo-level package. Lowercase slug.",
           "type": "string",
           "minLength": 1,
-          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
         },
         "org": {
           "description": "Namespace the package is published under. Lowercase slug.",
           "type": "string",
           "minLength": 1,
-          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+          "pattern": "^[a-z0-9][a-z0-9_-]*$"
+        },
+        "project": {
+          "description": "Middle level of a three-level name, `@org.project.name`. Absent for an\nolder two-level `org/name` package, whose levels allow no underscore.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
         },
         "repository": {
           "$ref": "#/$defs/RepositorySection"

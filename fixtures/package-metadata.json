@@ -24,5 +24,16 @@
     "versions": [
       "1.0.0"
     ]
+  },
+  "three_levels": {
+    "latest": "1.4.2",
+    "name": "http_cli",
+    "org": "acme",
+    "project": "net",
+    "repo_url": "https://github.com/acme/net",
+    "vcs": "git",
+    "versions": [
+      "1.4.2"
+    ]
   }
 }

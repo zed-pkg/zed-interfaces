@@ -376,7 +376,10 @@ impl BinaryArtifactManifestV1 {
                 message: format!("sibling .zpkg.toml is invalid: {error}"),
             })?;
 
-        if self.package.org != manifest.package.org
+        // A descriptor has no project level yet, so it cannot name a
+        // three-level package.
+        if manifest.package.project.is_some()
+            || self.package.org != manifest.package.org
             || self.package.name != manifest.package.name
             || self.package.version != manifest.package.version
         {
@@ -586,7 +589,8 @@ impl BinaryArtifactPublishMetaV1 {
             vcs_tag: self.vcs_tag.clone(),
             vcs_commit: self.vcs_commit.clone(),
         };
-        Ok(self.manifest.package.org == existing.org
+        Ok(self.manifest.package.project.is_none()
+            && self.manifest.package.org == existing.org
             && self.manifest.package.name == existing.name
             && self.manifest.package.version == existing.version
             && self.platform == existing.platform
@@ -1106,6 +1110,11 @@ zed-tool = "bin/zed-tool"
         let descriptor = valid_manifest();
         let manifest = sibling_package_manifest();
         descriptor.validate_against_manifest(&manifest).unwrap();
+
+        let mut three_levels = manifest.clone();
+        three_levels.package.project = Some("net".to_owned());
+        three_levels.validate().unwrap();
+        assert!(descriptor.validate_against_manifest(&three_levels).is_err());
 
         let mut wrong_identity = manifest.clone();
         wrong_identity.package.version = "1.2.4".to_owned();

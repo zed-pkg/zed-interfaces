@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::language::{Ecosystem, Language};
 use crate::native_host::{NativeHost, ReleaseChannel, UniversalHost};
 use crate::nix::NixExportSection;
+use crate::package_name::{PackageName, is_package_name_part, package_identity};
 use crate::source::{ArtifactsSection, validate_artifacts_section};
 use crate::vcs::Vcs;
 use crate::version::{Requirement, VersionScheme};
@@ -42,7 +43,7 @@ pub struct Manifest {
     /// registry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<WorkspaceSection>,
-    /// Dependencies keyed by `org/name`, valued by a semver requirement.
+    /// Dependencies keyed by `@org.project.name` or `org/name`, valued by a semver requirement.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependencies: BTreeMap<String, String>,
     /// Tools needed only while running this package's `[build]` command
@@ -184,10 +185,16 @@ impl CodebaseKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageSection {
     /// Namespace the package is published under. Lowercase slug.
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"))]
+    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
     pub org: String,
-    /// Package name, unique within the org. Lowercase slug.
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"))]
+    /// Middle level of a three-level name, `@org.project.name`. Absent for an
+    /// older two-level `org/name` package, whose levels allow no underscore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9_-]{0,63}$"))]
+    pub project: Option<String>,
+    /// Package name, unique within the project, or within the org of a
+    /// two-level package. Lowercase slug.
+    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
     pub name: String,
     /// Coarse codebase role used by package tooling and fleet policy. Optional
     /// here for legacy/generated compatibility; authored-package enforcement
@@ -1633,7 +1640,7 @@ fn validate_source_composition(manifest: &Manifest) -> Result<(), ManifestError>
         }
         if source.role == SourceCompositionRole::Workspace && source.package.is_none() {
             return Err(ManifestError::InvalidSourceComposition(format!(
-                "workspace source `{name}` must declare package = \"org/name\""
+                "workspace source `{name}` must declare package = \"@org.project.name\" or \"org/name\""
             )));
         }
         if source.revision.is_some() && source.branch.is_some() {
@@ -1894,11 +1901,15 @@ impl OverridesSection {
 pub enum ManifestError {
     #[error("invalid org slug `{0}`: must match [a-z0-9][a-z0-9-]*[a-z0-9]")]
     InvalidOrg(String),
+    #[error(
+        "invalid project `{0}`: must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit"
+    )]
+    InvalidProject(String),
     #[error("invalid package name `{0}`: must match [a-z0-9][a-z0-9-]*[a-z0-9]")]
     InvalidName(String),
     #[error("invalid version `{0}`: {1}")]
     InvalidVersion(String, String),
-    #[error("invalid dependency key `{0}`: expected `org/name`")]
+    #[error("invalid dependency key `{0}`: expected `@org.project.name` or `org/name`")]
     InvalidDependencyKey(String),
     #[error("invalid requirement `{1}` for dependency `{0}`: {2}")]
     InvalidDependencyReq(String, String, String),
@@ -1967,8 +1978,12 @@ pub fn is_target_name(s: &str) -> bool {
     is_slug(s)
 }
 
-/// True for a well-formed `org/name` dependency key.
+/// True for a well-formed dependency key: `@org.project.name`, or the older
+/// two-level `org/name`.
 pub fn is_dependency_key(key: &str) -> bool {
+    if key.starts_with('@') {
+        return PackageName::parse(key).is_ok();
+    }
     let mut parts = key.splitn(2, '/');
     match (parts.next(), parts.next()) {
         (Some(org), Some(name)) => is_slug(org) && is_slug(name),
@@ -2216,10 +2231,20 @@ impl Manifest {
     }
 
     pub fn validate(&self) -> Result<(), ManifestError> {
-        if !is_slug(&self.package.org) {
+        let valid_level = if self.package.project.is_some() {
+            is_package_name_part
+        } else {
+            is_slug
+        };
+        if !valid_level(&self.package.org) {
             return Err(ManifestError::InvalidOrg(self.package.org.clone()));
         }
-        if !is_slug(&self.package.name) {
+        if let Some(project) = &self.package.project
+            && !valid_level(project)
+        {
+            return Err(ManifestError::InvalidProject(project.clone()));
+        }
+        if !valid_level(&self.package.name) {
             return Err(ManifestError::InvalidName(self.package.name.clone()));
         }
         self.package
@@ -2349,7 +2374,7 @@ impl Manifest {
                     .clone()
                     .unwrap_or_else(|| format!("{}-{name}", self.package.name))
             };
-            if !is_slug(&published_name) {
+            if !valid_level(&published_name) {
                 return Err(ManifestError::InvalidTarget(
                     name.clone(),
                     format!(
@@ -2877,9 +2902,8 @@ impl Manifest {
                 Err(ManifestError::InvalidTarget(
                     requested.to_string(),
                     format!(
-                        "package `{}/{}` publishes no such target; it provides: {}",
-                        self.package.org,
-                        self.package.name,
+                        "package `{}` publishes no such target; it provides: {}",
+                        self.full_name(),
                         available.join(", ")
                     ),
                 ))
@@ -2906,9 +2930,8 @@ impl Manifest {
             ManifestError::InvalidTarget(
                 requested.to_string(),
                 format!(
-                    "package `{}/{}` publishes no such target; it provides: {}",
-                    self.package.org,
-                    self.package.name,
+                    "package `{}` publishes no such target; it provides: {}",
+                    self.full_name(),
                     available.join(", ")
                 ),
             )
@@ -2938,9 +2961,8 @@ impl Manifest {
             ManifestError::InvalidTarget(
                 requested.to_string(),
                 format!(
-                    "package `{}/{}` publishes no such target; it provides: {}",
-                    self.package.org,
-                    self.package.name,
+                    "package `{}` publishes no such target; it provides: {}",
+                    self.full_name(),
                     available.join(", ")
                 ),
             )
@@ -2975,9 +2997,14 @@ impl Manifest {
         self.overrides.path.get(dep_key).map(String::as_str)
     }
 
-    /// `org/name`, the canonical package identifier.
+    /// The canonical package identifier: `@org.project.name`, or `org/name`
+    /// for a two-level package.
     pub fn full_name(&self) -> String {
-        format!("{}/{}", self.package.org, self.package.name)
+        package_identity(
+            &self.package.org,
+            self.package.project.as_deref(),
+            &self.package.name,
+        )
     }
 
     /// Parsed semver version. Only call after `validate()` has passed.

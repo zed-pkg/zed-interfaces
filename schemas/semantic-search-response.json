@@ -34,6 +34,13 @@
         "org": {
           "type": "string"
         },
+        "project": {
+          "description": "Middle level of `@org.project.name`; absent for a two-level package.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "tags": {
           "type": "array",
           "items": {

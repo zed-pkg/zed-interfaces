@@ -5,6 +5,7 @@
     "name": "http-kit",
     "org": "acme",
     "published_at": "2026-08-06T00:00:00Z",
+    "registry_received_at": "2026-08-06T00:00:01Z",
     "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
     "size": 4096,
     "vcs_commit": "cccccccccccccccccccccccccccccccccccccccc",

@@ -25,6 +25,7 @@ type Mutation = Box<dyn Fn(&mut LockedPackage)>;
 fn locked(name: &str, version: &str, sha256: &str) -> LockedPackage {
     LockedPackage {
         org: "acme".to_string(),
+        project: None,
         name: name.to_string(),
         version: version.to_string(),
         sha256: sha256.to_string(),
@@ -36,6 +37,7 @@ fn locked(name: &str, version: &str, sha256: &str) -> LockedPackage {
         mirrors: Vec::new(),
         signed_by: None,
         signing_key: None,
+        unverified: false,
     }
 }
 

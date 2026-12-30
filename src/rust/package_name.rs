@@ -202,6 +202,25 @@ pub fn is_package_name_part(part: &str) -> bool {
         })
 }
 
+/// The identity that Zed prints, compares and locks: `@org.project.name`, or
+/// `org/name` for an older two-level package.
+pub fn package_identity(org: &str, project: Option<&str>, name: &str) -> String {
+    match project {
+        Some(project) => format!("@{org}.{project}.{name}"),
+        None => format!("{org}/{name}"),
+    }
+}
+
+/// The name after the org in web addresses, object keys and mirror files:
+/// `project.name`, or `name` for an older two-level package. A two-level name
+/// has no dot, so the two kinds never meet.
+pub fn package_wire_name<'a>(project: Option<&str>, name: &'a str) -> Cow<'a, str> {
+    match project {
+        Some(project) => Cow::Owned(format!("{project}.{name}")),
+        None => Cow::Borrowed(name),
+    }
+}
+
 fn spell(level: &str) -> Cow<'_, str> {
     if level.contains('.') {
         Cow::Owned(format!("'{level}'"))

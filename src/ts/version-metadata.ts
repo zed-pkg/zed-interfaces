@@ -26,8 +26,12 @@ export interface VersionMetadata {
   readonly mirrors?: readonly MirrorDescriptorV1[];
   readonly name: string;
   readonly org: string;
-  /** RFC 3339 timestamp. */
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
+  /** RFC 3339 time that the publisher wrote. Signatures cover it, so a registry never changes it. */
   readonly published_at: string;
+  /** RFC 3339 time on the registry's own clock. Decides how old a release is, because a publisher could date `published_at` back. */
+  readonly registry_received_at?: string | null;
   readonly sha256: string;
   /** Detached signatures over the version attestation. Empty when the publisher did not sign; frozen installs still work from the lock digest. */
   readonly signatures?: readonly DetachedSignatureV1[];

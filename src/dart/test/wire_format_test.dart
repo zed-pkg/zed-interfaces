@@ -78,6 +78,13 @@ void main() {
       expect(decoded.versionScheme, isNull, reason: 'absent means "the default", not a value');
       expectRoundTrip(json, decoded.toJson());
     });
+
+    test('keeps the project of a three-level package', () {
+      final json = caseOf('package-metadata', 'three_levels');
+      final decoded = PackageMetadata.fromJson(json);
+      expect(decoded.project, 'net');
+      expectRoundTrip(json, decoded.toJson());
+    });
   });
 
   test('VersionMetadata decodes an integer size and a defaulted format', () {

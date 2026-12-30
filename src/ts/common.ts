@@ -99,6 +99,8 @@ export interface PackageSummary {
   readonly latest?: string | null;
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   /** Free-form tags for filtering/discovery. */
   readonly tags?: readonly string[];
 }

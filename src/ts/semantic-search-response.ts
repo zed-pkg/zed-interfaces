@@ -8,6 +8,8 @@ export interface SemanticHit {
   readonly distance: number;
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   readonly tags?: readonly string[];
 }
 

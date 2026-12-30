@@ -392,6 +392,7 @@ class PackageSummary {
     this.latest,
     required this.name,
     required this.org,
+    this.project,
     this.tags,
   });
 
@@ -400,6 +401,7 @@ class PackageSummary {
     latest: json['latest'] as String?,
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     tags: (json['tags'] as List<dynamic>?)?.map((e) => e as String).toList(),
   );
 
@@ -411,6 +413,9 @@ class PackageSummary {
 
   final String org;
 
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
   /// Free-form tags for filtering/discovery.
   final List<String>? tags;
 
@@ -419,6 +424,7 @@ class PackageSummary {
     'latest': latest,
     'name': name,
     'org': org,
+    'project': project,
     'tags': tags,
   };
 }

@@ -291,7 +291,7 @@ impl MirrorDescriptorV1 {
                 .collect(),
             MirrorKindV1::GithubRelease => {
                 let identity =
-                    github_identity_for(coord.org, coord.name, self.repository.as_deref());
+                    github_identity_for(coord.org, &coord.name, self.repository.as_deref());
                 crate::source::git_tags_for_version(coord.version)
                     .into_iter()
                     .map(|tag| {
@@ -327,7 +327,7 @@ impl MirrorDescriptorV1 {
             MirrorKindV1::ObjectStore | MirrorKindV1::ZedRegistry => {
                 let query = ArtifactQuery {
                     org: coord.org,
-                    name: coord.name,
+                    name: &coord.name,
                     version: coord.version,
                     vcs_tag: if coord.vcs_tag.is_empty() {
                         coord.version
@@ -362,7 +362,7 @@ impl MirrorDescriptorV1 {
             MirrorKindV1::GithubRelease | MirrorKindV1::GithubRaw => {
                 let identity = github_identity_for(
                     coord.org,
-                    coord.name,
+                    &coord.name,
                     self.repository.as_deref().or(self.url.as_deref()),
                 );
                 for tag in crate::source::git_tags_for_version(coord.version) {
@@ -373,7 +373,7 @@ impl MirrorDescriptorV1 {
                     ));
                     for asset in github_release_asset_names(
                         coord.org,
-                        coord.name,
+                        &coord.name,
                         coord.version,
                         coord.format.extension(),
                     ) {
@@ -390,7 +390,8 @@ impl MirrorDescriptorV1 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MirrorCoordinateV1<'a> {
     pub org: &'a str,
-    pub name: &'a str,
+    /// `project.name`, or `name` for a two-level package.
+    pub name: std::borrow::Cow<'a, str>,
     pub version: &'a str,
     pub sha256: &'a str,
     pub format: ArtifactFormat,

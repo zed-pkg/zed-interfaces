@@ -60,7 +60,9 @@ class VersionMetadata {
     this.mirrors,
     required this.name,
     required this.org,
+    this.project,
     required this.publishedAt,
+    this.registryReceivedAt,
     required this.sha256,
     this.signatures,
     required this.size,
@@ -78,7 +80,9 @@ class VersionMetadata {
     mirrors: (json['mirrors'] as List<dynamic>?)?.map((e) => MirrorDescriptorV1.fromJson(e as Map<String, dynamic>)).toList(),
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     publishedAt: json['published_at'] as String,
+    registryReceivedAt: json['registry_received_at'] as String?,
     sha256: json['sha256'] as String,
     signatures: (json['signatures'] as List<dynamic>?)?.map((e) => DetachedSignatureV1.fromJson(e as Map<String, dynamic>)).toList(),
     size: (json['size'] as num).toInt(),
@@ -104,8 +108,16 @@ class VersionMetadata {
 
   final String org;
 
-  /// RFC 3339 timestamp.
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
+  /// RFC 3339 time that the publisher wrote. Signatures cover it, so a registry never changes
+  /// it.
   final String publishedAt;
+
+  /// RFC 3339 time on the registry's own clock. Decides how old a release is, because a
+  /// publisher could date `published_at` back.
+  final String? registryReceivedAt;
 
   final String sha256;
 
@@ -129,7 +141,9 @@ class VersionMetadata {
     'mirrors': mirrors?.map((e) => e.toJson()).toList(),
     'name': name,
     'org': org,
+    'project': project,
     'published_at': publishedAt,
+    'registry_received_at': registryReceivedAt,
     'sha256': sha256,
     'signatures': signatures?.map((e) => e.toJson()).toList(),
     'size': size,

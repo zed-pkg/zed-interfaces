@@ -3,7 +3,7 @@ use serde_json::Value;
 use zed_interfaces::Manifest;
 
 const MANIFEST_SCHEMA: &str = include_str!("../../../schemas/manifest.json");
-const SLUG_PATTERN: &str = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$";
+const SLUG_PATTERN: &str = r"^[a-z0-9][a-z0-9_-]*$";
 
 #[test]
 fn checked_in_manifest_schema_matches_the_public_contract() {

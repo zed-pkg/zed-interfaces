@@ -8,6 +8,7 @@ use crate::manifest::is_slug;
 use crate::native_dependency::NativeDependencyLock;
 use crate::native_registry::NativeRegistry;
 use crate::nix::NixAdapterRecord;
+use crate::package_name::{is_package_name_part, package_identity, package_wire_name};
 
 type NativeDependencyKey = (NativeRegistry, String);
 type NixAdapterKey = (String, String, String, Option<String>, u8, String, String);
@@ -57,9 +58,14 @@ pub struct Lockfile {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LockedPackage {
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"))]
+    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
     pub org: String,
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"))]
+    /// Middle level of a three-level name, `@org.project.name`. Absent for an
+    /// older two-level `org/name` package, whose levels allow no underscore.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9_-]{0,63}$"))]
+    pub project: Option<String>,
+    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
     pub name: String,
     #[schemars(length(min = 1))]
     pub version: String,
@@ -102,6 +108,10 @@ pub struct LockedPackage {
     /// was resolved. Frozen restores do not re-verify signatures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing_key: Option<String>,
+    /// True when this version was found on GitHub while the registry was
+    /// down, and the person allowed that. The registry never vouched for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unverified: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -166,10 +176,10 @@ impl Lockfile {
         normalized.validate_nix_adapters()?;
         normalized
             .packages
-            .sort_by(|left, right| (&left.org, &left.name).cmp(&(&right.org, &right.name)));
+            .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
         normalized
             .tools
-            .sort_by(|left, right| (&left.org, &left.name).cmp(&(&right.org, &right.name)));
+            .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
         normalized
             .native_dependencies
             .sort_by_key(native_dependency_key);
@@ -180,32 +190,39 @@ impl Lockfile {
     pub fn find(&self, org: &str, name: &str) -> Option<&LockedPackage> {
         self.packages
             .iter()
-            .find(|package| package.org == org && package.name == name)
+            .find(|package| package.is_two_level(org, name))
     }
 
-    /// Insert or replace the entry for `org/name`, keeping entries sorted.
+    /// Return the entry with this [`full_name`](LockedPackage::full_name),
+    /// whether it has two levels or three.
+    pub fn find_by_name(&self, full_name: &str) -> Option<&LockedPackage> {
+        self.packages
+            .iter()
+            .find(|package| package.full_name() == full_name)
+    }
+
+    /// Insert or replace the entry with the same full name, keeping entries
+    /// sorted.
     pub fn upsert(&mut self, package: LockedPackage) {
         self.packages
-            .retain(|existing| !(existing.org == package.org && existing.name == package.name));
+            .retain(|existing| existing.full_name() != package.full_name());
         self.packages.push(package);
         self.packages
-            .sort_by(|a, b| (&a.org, &a.name).cmp(&(&b.org, &b.name)));
+            .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
     }
 
     /// Return the pin for a declared tool dependency.
     pub fn find_tool(&self, org: &str, name: &str) -> Option<&LockedPackage> {
-        self.tools
-            .iter()
-            .find(|tool| tool.org == org && tool.name == name)
+        self.tools.iter().find(|tool| tool.is_two_level(org, name))
     }
 
     /// Insert or replace the tool pin for `org/name`, keeping entries sorted.
     pub fn upsert_tool(&mut self, tool: LockedPackage) {
         self.tools
-            .retain(|existing| !(existing.org == tool.org && existing.name == tool.name));
+            .retain(|existing| existing.full_name() != tool.full_name());
         self.tools.push(tool);
         self.tools
-            .sort_by(|a, b| (&a.org, &a.name).cmp(&(&b.org, &b.name)));
+            .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
     }
 
     /// Return one exact native resolution by source registry and package name.
@@ -300,7 +317,7 @@ impl Lockfile {
             if self
                 .packages
                 .iter()
-                .any(|package| package.org == tool.org && package.name == tool.name)
+                .any(|package| package.full_name() == tool.full_name())
             {
                 return Err(LockfileError::ConflictingToolIdentity(tool.full_name()));
             }
@@ -350,16 +367,25 @@ fn validate_locked_entries(
     let mut seen = BTreeSet::new();
     for package in entries {
         let label = package.full_name();
-        if !seen.insert((package.org.clone(), package.name.clone())) {
+        if !seen.insert(label.clone()) {
             return Err(duplicate(label));
         }
-        if !is_slug(&package.org) {
+        if let Some(project) = &package.project {
+            if ![&package.org, project, &package.name]
+                .into_iter()
+                .all(|level| is_package_name_part(level))
+            {
+                return invalid_package(
+                    &label,
+                    "each level must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit",
+                );
+            }
+        } else if !is_slug(&package.org) {
             return invalid_package(
                 &label,
                 "org must be a lowercase slug using letters, digits, and interior hyphens",
             );
-        }
-        if !is_slug(&package.name) {
+        } else if !is_slug(&package.name) {
             return invalid_package(
                 &label,
                 "name must be a lowercase slug using letters, digits, and interior hyphens",
@@ -397,14 +423,24 @@ fn validate_locked_entries(
 }
 
 impl LockedPackage {
+    /// True for the older two-level package `org/name`. A three-level package
+    /// is found by its [`full_name`](Self::full_name).
+    fn is_two_level(&self, org: &str, name: &str) -> bool {
+        self.project.is_none() && self.org == org && self.name == name
+    }
+
+    fn sort_key(&self) -> (&str, Option<&str>, &str) {
+        (&self.org, self.project.as_deref(), &self.name)
+    }
+
     pub fn full_name(&self) -> String {
-        format!("{}/{}", self.org, self.name)
+        package_identity(&self.org, self.project.as_deref(), &self.name)
     }
 
     pub fn mirror_coordinate(&self) -> crate::mirror::MirrorCoordinateV1<'_> {
         crate::mirror::MirrorCoordinateV1 {
             org: &self.org,
-            name: &self.name,
+            name: package_wire_name(self.project.as_deref(), &self.name),
             version: &self.version,
             sha256: &self.sha256,
             format: self.format,
@@ -559,6 +595,7 @@ source = "file:///tmp/registry"
     fn package_without_commit(sha256: &str) -> LockedPackage {
         LockedPackage {
             org: "zed-pkg".to_string(),
+            project: None,
             name: "fixture".to_string(),
             version: "1.2.3".to_string(),
             sha256: sha256.to_string(),
@@ -570,6 +607,7 @@ source = "file:///tmp/registry"
             mirrors: Vec::new(),
             signed_by: None,
             signing_key: None,
+            unverified: false,
         }
     }
 
@@ -787,7 +825,13 @@ source = "file:///tmp/registry"
         for identity in ["org", "name"] {
             assert_eq!(
                 package["properties"][identity]["pattern"],
-                r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+                r"^[a-z0-9][a-z0-9_-]*$"
+            );
+        }
+        for optional in ["project", "unverified"] {
+            assert!(
+                !names.contains(optional),
+                "older lockfiles have no {optional}"
             );
         }
     }
