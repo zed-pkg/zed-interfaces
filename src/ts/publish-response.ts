@@ -5,6 +5,8 @@
 export interface PublishResponse {
   readonly name: string;
   readonly org: string;
+  /** Middle level of `@org.project.name`; absent for a two-level package. */
+  readonly project?: string | null;
   readonly sha256: string;
   readonly version: string;
 }

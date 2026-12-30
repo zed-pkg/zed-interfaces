@@ -143,6 +143,9 @@ pub struct OrgKeysResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageSummary {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -156,6 +159,9 @@ pub struct PackageSummary {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageMetadata {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -185,6 +191,9 @@ pub struct PackageMetadata {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionMetadata {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub version: String,
     pub sha256: String,
@@ -196,8 +205,13 @@ pub struct VersionMetadata {
     pub vcs_commit: Option<String>,
     /// Absolute or registry-relative URL the artifact can be fetched from.
     pub download_url: String,
-    /// RFC 3339 timestamp.
+    /// RFC 3339 time that the publisher wrote. Signatures cover it, so a
+    /// registry never changes it.
     pub published_at: String,
+    /// RFC 3339 time on the registry's own clock. Decides how old a release
+    /// is, because a publisher could date `published_at` back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registry_received_at: Option<String>,
     #[serde(default)]
     pub yanked: bool,
     /// Alternate fetch locations (public R2, GitHub Release) so a client that
@@ -211,6 +225,23 @@ pub struct VersionMetadata {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub signatures: Vec<crate::signing::DetachedSignatureV1>,
 }
+
+macro_rules! full_name {
+    ($($model:ty),+ $(,)?) => {$(
+        impl $model {
+            /// `@org.project.name`, or `org/name` for a two-level package.
+            pub fn full_name(&self) -> String {
+                crate::package_name::package_identity(
+                    &self.org,
+                    self.project.as_deref(),
+                    &self.name,
+                )
+            }
+        }
+    )+};
+}
+
+full_name!(PackageSummary, PackageMetadata, VersionMetadata);
 
 /// JSON half of the multipart publish request; the artifact bytes travel in
 /// the [`PUBLISH_ARTIFACT_FIELD`] part.
@@ -242,6 +273,9 @@ pub struct PublishMeta {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PublishResponse {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub version: String,
     pub sha256: String,
@@ -256,6 +290,9 @@ pub struct YankRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct YankResponse {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub version: String,
     pub yanked: bool,
@@ -312,6 +349,9 @@ fn default_semantic_limit() -> u32 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SemanticHit {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

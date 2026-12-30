@@ -1,6 +1,7 @@
 //! `@org.project.name` in the manifest and the lockfile, beside older `org/name`.
 
-use zed_interfaces::{Lockfile, Manifest};
+use zed_interfaces::signing::{VersionAttestationV1, version_attestation_preimage};
+use zed_interfaces::{Lockfile, Manifest, registry::PackageMetadata};
 
 fn manifest(package: &str, dependency: &str) -> String {
     format!(
@@ -102,4 +103,39 @@ fn a_lockfile_keeps_both_kinds_apart() {
 
     let twice = format!("version = 1\n\n{}\n{}", entry(THREE, ""), entry(THREE, ""));
     assert!(Lockfile::parse(&twice).is_err());
+}
+
+#[test]
+fn a_signature_for_one_kind_does_not_cover_the_other() {
+    let text = |levels: &str| {
+        format!(
+            r#"{{{levels},"version":"1.4.2","sha256":"{}","size":10,"format":"tar.gz","vcs_tag":"v1.4.2","vcs_commit":"0123456789abcdef","published_at":"2026-12-29T00:00:00Z"}}"#,
+            "ab".repeat(32)
+        )
+    };
+    let two = text(r#""org":"acme","name":"http""#);
+    let three = text(r#""org":"acme","project":"net","name":"http""#);
+    for signed in [&two, &three] {
+        // Signatures made before the project level existed stay valid.
+        let attestation: VersionAttestationV1 = serde_json::from_str(signed).unwrap();
+        let bytes = version_attestation_preimage(&attestation).unwrap();
+        assert_eq!(String::from_utf8(bytes).unwrap(), *signed);
+    }
+}
+
+#[test]
+fn registry_answers_name_all_levels() {
+    let answer = |levels: &str| -> String {
+        let json = format!(
+            r#"{{{levels},"vcs":"git","repo_url":"https://github.com/acme/net","versions":[]}}"#
+        );
+        serde_json::from_str::<PackageMetadata>(&json)
+            .unwrap()
+            .full_name()
+    };
+    assert_eq!(answer(r#""org":"acme","name":"http""#), "acme/http");
+    assert_eq!(
+        answer(r#""org":"acme","project":"net","name":"http_cli""#),
+        "@acme.net.http_cli"
+    );
 }

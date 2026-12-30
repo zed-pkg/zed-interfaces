@@ -6,6 +6,7 @@ class PublishResponse {
   const PublishResponse({
     required this.name,
     required this.org,
+    this.project,
     required this.sha256,
     required this.version,
   });
@@ -13,6 +14,7 @@ class PublishResponse {
   factory PublishResponse.fromJson(Map<String, dynamic> json) => PublishResponse(
     name: json['name'] as String,
     org: json['org'] as String,
+    project: json['project'] as String?,
     sha256: json['sha256'] as String,
     version: json['version'] as String,
   );
@@ -21,6 +23,9 @@ class PublishResponse {
 
   final String org;
 
+  /// Middle level of `@org.project.name`; absent for a two-level package.
+  final String? project;
+
   final String sha256;
 
   final String version;
@@ -28,6 +33,7 @@ class PublishResponse {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'name': name,
     'org': org,
+    'project': project,
     'sha256': sha256,
     'version': version,
   };

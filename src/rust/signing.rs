@@ -132,6 +132,9 @@ impl DetachedSignatureV1 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionAttestationV1 {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub version: String,
     pub sha256: String,
@@ -184,6 +187,9 @@ pub struct IndexVersionV1 {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct IndexAttestationV1 {
     pub org: String,
+    /// Middle level of `@org.project.name`; absent for a two-level package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
     pub name: String,
     pub sequence: u64,
     #[serde(default)]
