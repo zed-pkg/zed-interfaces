@@ -45,7 +45,7 @@ pub fn other_registry_requirement_for(registry: &str, latest: &str) -> String {
     let range = format!("^{latest}");
     let is_range = match Rules::of(registry) {
         Rules::Semantic => parse_version(latest).is_some(),
-        Rules::Exact => false,
+        Rules::Exact => return format!("={latest}"),
         rules => Range::parse(rules, &range).is_ok(),
     };
     if is_range { range } else { latest.to_string() }
@@ -66,16 +66,23 @@ pub fn validate_other_registry_requirement(
         },
         Rules::Exact => {
             let version = without_equals(requirement);
-            let is_version = version.starts_with('v')
-                && version[1..].starts_with(|first: char| first.is_ascii_digit())
-                && version.chars().all(is_version_letter);
-            if is_version {
-                Ok(())
-            } else {
-                Err(format!(
-                    "`{requirement}` is not a version of a Go module; there are no ranges, so write one version, such as `v1.4.0`"
-                ))
+            let is_version = |text: &str| {
+                text.starts_with(|first: char| first.is_ascii_digit())
+                    && text.chars().all(is_version_letter)
+            };
+            if version.strip_prefix('v').is_some_and(is_version) {
+                return Ok(());
             }
+            // `^v1.4.2` and `1.4.2` name a version all the same.
+            let named = version.trim_start_matches(['^', '~', 'v']);
+            let example = if is_version(named) && named.split('.').count() > 2 {
+                named
+            } else {
+                "1.4.0"
+            };
+            Err(format!(
+                "`{requirement}` is not a version of a Go module; there are no ranges, so write one version: `=v{example}`"
+            ))
         }
         rules => Range::parse(rules, requirement).map(|_| ()),
     }
@@ -762,7 +769,7 @@ mod tests {
             ("packagist", "dev-main", "dev-main"),
             ("pypi", "2004d", "^2004d"),
             ("pypi", "1!2.0", "^1!2.0"),
-            ("go-proxy", "v1.4.0", "v1.4.0"),
+            ("go-proxy", "v1.4.0", "=v1.4.0"),
         ] {
             let found = other_registry_requirement_for(registry, latest);
             assert_eq!(found, requirement, "{registry}");
@@ -800,6 +807,19 @@ mod tests {
         ] {
             let result = validate_other_registry_requirement(registry, requirement);
             assert!(result.is_err(), "{registry} `{requirement}`");
+        }
+    }
+
+    #[test]
+    fn a_go_requirement_that_is_no_version_is_answered_with_the_line_to_write() {
+        for (requirement, line) in [
+            ("1.4.2", "`=v1.4.2`"),
+            ("^v1.4.2", "`=v1.4.2`"),
+            ("^1", "`=v1.4.0`"),
+            ("latest", "`=v1.4.0`"),
+        ] {
+            let error = validate_other_registry_requirement("go-proxy", requirement).unwrap_err();
+            assert!(error.ends_with(line), "{error}");
         }
     }
 }
