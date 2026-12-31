@@ -7,6 +7,7 @@ use crate::language::{Ecosystem, Language};
 use crate::native_host::{NativeHost, ReleaseChannel, UniversalHost};
 use crate::nix::NixExportSection;
 use crate::other_registry::{OTHER_REGISTRIES, is_other_registry_name, other_registry_spelling};
+use crate::other_version::validate_other_registry_requirement;
 use crate::package_name::{PackageName, is_package_name_part, package_identity};
 use crate::source::{ArtifactsSection, validate_artifacts_section};
 use crate::vcs::Vcs;
@@ -2302,7 +2303,13 @@ impl Manifest {
             }
             // Ranges that *look* like semver ranges but do not parse are
             // rejected rather than silently degrading to an opaque tag.
-            if let Err(reason) = Requirement::validate(req) {
+            let validated = match key.split_once('/') {
+                Some((registry, _)) if OTHER_REGISTRIES.contains(&registry) => {
+                    validate_other_registry_requirement(registry, req)
+                }
+                _ => Requirement::validate(req),
+            };
+            if let Err(reason) = validated {
                 return Err(ManifestError::InvalidDependencyReq(
                     key.clone(),
                     req.clone(),

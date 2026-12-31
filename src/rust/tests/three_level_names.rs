@@ -170,10 +170,14 @@ const ENCODED: [(&str, &str, &str); 6] = [
 fn a_package_of_another_registry_keeps_its_exact_name() {
     for (registry, name, wire) in ENCODED {
         let key = format!("{registry}/{name}");
-        assert!(
-            Manifest::parse(&manifest(THREE, &key)).is_ok(),
-            "{key} in a manifest"
-        );
+        // Go has no version ranges, so its requirement names one version.
+        let exact = if registry == "go-proxy" {
+            "=v1.4.2"
+        } else {
+            "1.4.2"
+        };
+        let manifest = manifest(THREE, &key).replace("\"1.4.2\"", &format!("\"{exact}\""));
+        assert!(Manifest::parse(&manifest).is_ok(), "{key} in a manifest");
         let lock = entry(&format!("org = \"{registry}\"\nname = \"{name}\""), "");
         let locked = Lockfile::parse(&format!("version = 1\n\n{lock}"))
             .unwrap()
