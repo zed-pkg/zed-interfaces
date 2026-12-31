@@ -213,11 +213,13 @@ pub fn package_identity(org: &str, project: Option<&str>, name: &str) -> String 
 
 /// The name after the org in web addresses, object keys and mirror files:
 /// `project.name`, or `name` for an older two-level package. A two-level name
-/// has no dot, so the two kinds never meet.
+/// has no dot, so the two kinds never meet. A name from another registry that
+/// does not fit in one part is encoded; see [`crate::other_registry`].
 pub fn package_wire_name<'a>(project: Option<&str>, name: &'a str) -> Cow<'a, str> {
     match project {
         Some(project) => Cow::Owned(format!("{project}.{name}")),
-        None => Cow::Borrowed(name),
+        None => crate::other_registry::encode_other_registry_name(name)
+            .map_or(Cow::Borrowed(name), Cow::Owned),
     }
 }
 

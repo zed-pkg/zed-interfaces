@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::language::{Ecosystem, Language};
 use crate::native_host::{NativeHost, ReleaseChannel, UniversalHost};
 use crate::nix::NixExportSection;
+use crate::other_registry::is_other_registry_name;
 use crate::package_name::{PackageName, is_package_name_part, package_identity};
 use crate::source::{ArtifactsSection, validate_artifacts_section};
 use crate::vcs::Vcs;
@@ -1909,7 +1910,9 @@ pub enum ManifestError {
     InvalidName(String),
     #[error("invalid version `{0}`: {1}")]
     InvalidVersion(String, String),
-    #[error("invalid dependency key `{0}`: expected `@org.project.name` or `org/name`")]
+    #[error(
+        "invalid dependency key `{0}`: expected `@org.project.name`, `org/name`, or another registry's exact name, as in `npm/@types/node`"
+    )]
     InvalidDependencyKey(String),
     #[error("invalid requirement `{1}` for dependency `{0}`: {2}")]
     InvalidDependencyReq(String, String, String),
@@ -1978,15 +1981,18 @@ pub fn is_target_name(s: &str) -> bool {
     is_slug(s)
 }
 
-/// True for a well-formed dependency key: `@org.project.name`, or the older
-/// two-level `org/name`.
+/// True for a well-formed dependency key: `@org.project.name`, the older
+/// two-level `org/name`, or a package of another registry under its exact
+/// name, such as `npm/@types/node`.
 pub fn is_dependency_key(key: &str) -> bool {
     if key.starts_with('@') {
         return PackageName::parse(key).is_ok();
     }
     let mut parts = key.splitn(2, '/');
     match (parts.next(), parts.next()) {
-        (Some(org), Some(name)) => is_slug(org) && is_slug(name),
+        (Some(org), Some(name)) => {
+            is_slug(org) && is_slug(name) || is_other_registry_name(org, name)
+        }
         _ => false,
     }
 }

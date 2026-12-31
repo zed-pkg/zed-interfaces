@@ -30,6 +30,7 @@ pub mod native_registry;
 pub mod nix;
 pub mod nix_plan;
 pub mod oci;
+pub mod other_registry;
 pub mod package_name;
 pub mod package_security;
 pub mod paths;
