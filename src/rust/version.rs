@@ -306,10 +306,11 @@ impl Requirement {
 
 /// Pick the version string satisfying `req` from `versions`.
 ///
-/// For a range: the highest stable (non-prerelease) parseable version that
-/// matches, returned in its **original** spelling so the store address and tag
-/// stay faithful to what the publisher tagged. For an exact requirement: the
-/// verbatim match if present.
+/// For a range: the highest parseable version that matches, returned in its
+/// **original** spelling so the store address and tag stay faithful
+/// to what the publisher tagged. A pre-release matches only a range that names
+/// one of the same release. For an exact requirement: the verbatim match if
+/// present.
 pub fn resolve<'a>(req: &Requirement, versions: &'a [String]) -> Option<&'a str> {
     match req {
         Requirement::Exact(want) => versions
@@ -319,7 +320,7 @@ pub fn resolve<'a>(req: &Requirement, versions: &'a [String]) -> Option<&'a str>
         Requirement::Range(range) => versions
             .iter()
             .filter_map(|v| parse_version(v).map(|parsed| (parsed, v)))
-            .filter(|(parsed, _)| parsed.pre.is_empty() && range.matches(parsed))
+            .filter(|(parsed, _)| range.matches(parsed))
             .max_by(|a, b| a.0.cmp(&b.0))
             .map(|(_, original)| original.as_str()),
     }
@@ -380,6 +381,13 @@ mod tests {
         let req = Requirement::parse("^1.2");
         assert_eq!(resolve(&req, &versions), Some("1.2.3"));
         assert_eq!(resolve(&Requirement::parse("^3"), &versions), None);
+
+        let versions = ["2.0.0-rc.1", "1.0.0-rc.1"].map(str::to_string);
+        for range in ["*", "^1", ">=1"] {
+            assert_eq!(resolve(&Requirement::parse(range), &versions), None);
+        }
+        let exact = Requirement::parse("=1.0.0-rc.1");
+        assert_eq!(resolve(&exact, &versions), Some("1.0.0-rc.1"));
     }
 
     #[test]

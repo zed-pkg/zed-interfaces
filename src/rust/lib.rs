@@ -31,6 +31,7 @@ pub mod nix;
 pub mod nix_plan;
 pub mod oci;
 pub mod other_registry;
+pub mod other_version;
 pub mod package_name;
 pub mod package_security;
 pub mod paths;
