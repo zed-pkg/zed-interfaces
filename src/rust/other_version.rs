@@ -8,7 +8,7 @@
 //! The ranges are the ones Zed uses everywhere: `^1.2`, `~1.2`, `>=1.2 <2`,
 //! `1.2.*` and `*`, and a version alone means `^`. `=` means exactly that text.
 //! npm, crates.io, JSR and Terraform have semantic versions and use
-//! [`Requirement`]. Go modules have no ranges.
+//! [`Requirement`]. Go modules have no ranges, only exact versions.
 
 use std::cmp::Ordering;
 
@@ -22,7 +22,7 @@ pub fn other_registry_requirement_matches(
 ) -> bool {
     match Rules::of(registry) {
         Rules::Semantic => Requirement::parse(requirement).matches(published),
-        Rules::Exact => requirement == published,
+        Rules::Exact => without_equals(requirement) == published,
         rules => Range::parse(rules, requirement).is_ok_and(|range| range.allows(rules, published)),
     }
 }
@@ -57,9 +57,32 @@ pub fn validate_other_registry_requirement(
     requirement: &str,
 ) -> Result<(), String> {
     match Rules::of(registry) {
-        Rules::Semantic | Rules::Exact => Requirement::validate(requirement),
+        Rules::Semantic => match Requirement::parse(requirement) {
+            // Every version there is a semantic one, so a word never matches.
+            Requirement::Exact(text) if parse_version(&text).is_none() => {
+                Err(format!("`{requirement}` is not a version or a range"))
+            }
+            _ => Requirement::validate(requirement),
+        },
+        Rules::Exact => {
+            let version = without_equals(requirement);
+            let is_version = version.starts_with('v')
+                && version[1..].starts_with(|first: char| first.is_ascii_digit())
+                && version.chars().all(is_version_letter);
+            if is_version {
+                Ok(())
+            } else {
+                Err(format!(
+                    "`{requirement}` is not a version of a Go module; there are no ranges, so write one version, such as `v1.4.0`"
+                ))
+            }
+        }
         rules => Range::parse(rules, requirement).map(|_| ()),
     }
+}
+
+fn without_equals(requirement: &str) -> &str {
+    requirement.trim().trim_start_matches('=').trim_start()
 }
 
 /// Orders two published versions, older first.
@@ -112,14 +135,15 @@ impl Rules {
             (Self::Maven, "sp") => 1,
             (Self::Python, "post" | "rev" | "r") | (Self::Composer, "patch" | "pl" | "p") => 1,
             (_, "dev") => -6,
-            (Self::Maven, "ea" | "pre" | "preview") => -6,
+            (Self::Maven, "ea" | "eap" | "nightly" | "pre" | "preview" | "test") => -6,
             (_, "alpha") => -5,
             (_, "beta") => -4,
             (Self::Maven, "milestone") => -3,
-            (_, "rc") | (Self::Maven, "cr") | (Self::Python, "c" | "pre" | "preview") => -2,
+            (_, "rc") | (Self::Maven, "cr" | "pr") | (Self::Python, "c" | "pre" | "preview") => -2,
             (Self::Maven, "snapshot") => -1,
-            (_, "a") if before_number => -5,
-            (_, "b") if before_number => -4,
+            // pip reads `1.1a` as `1.1a0`.
+            (_, "a") if before_number || self == Self::Python => -5,
+            (_, "b") if before_number || self == Self::Python => -4,
             (Self::Maven, "m") if before_number => -3,
             // The name of a branch.
             (Self::Composer, _) => -6,
@@ -130,6 +154,8 @@ impl Rules {
 
 const WORD: i8 = 2;
 const NUMBER: i8 = 3;
+/// Eight digits are a date and not a version.
+const FIRST_DATE: u64 = 10_000_000;
 
 /// A part after the numbers of the release. The end of a version has rank 0.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -157,6 +183,9 @@ impl Part {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Version {
+    /// A higher one makes every number newer. Python writes it as `1!2.0`.
+    /// For Maven, dates such as `20040616` and texts without a number at the
+    /// start have 0, and all others have 1.
     epoch: u64,
     release: Vec<u64>,
     rest: Vec<Part>,
@@ -189,11 +218,11 @@ impl Version {
     /// version with one.
     fn parse(rules: Rules, text: &str) -> Self {
         let text = text.trim().to_ascii_lowercase();
-        let text = match text.strip_prefix('v') {
-            Some(rest) if rest.starts_with(|first: char| first.is_ascii_digit()) => rest,
-            _ => &text,
+        let (has_v, text) = match text.strip_prefix('v') {
+            Some(rest) if rest.starts_with(|first: char| first.is_ascii_digit()) => (true, rest),
+            _ => (false, text.as_str()),
         };
-        let (epoch, text) = match text.split_once('!') {
+        let (mut epoch, text) = match text.split_once('!') {
             Some((epoch, rest)) if rules == Rules::Python => (number(epoch), rest),
             _ => (0, text),
         };
@@ -202,7 +231,9 @@ impl Version {
             Rules::NuGet | Rules::Composer => text.split('+').next().unwrap_or(text),
             _ => text,
         };
+        // With a `v`, each number counts by itself: `v1.10` is after `v1.9`.
         if rules == Rules::Perl
+            && !has_v
             && let Some(version) = perl_decimal(text)
         {
             return version;
@@ -229,6 +260,9 @@ impl Version {
                 release.pop();
             }
         }
+        if rules == Rules::Maven {
+            epoch = u64::from(release.first().is_some_and(|first| *first < FIRST_DATE));
+        }
         Self {
             epoch,
             release,
@@ -240,14 +274,17 @@ impl Version {
         self.rest.iter().any(|part| part.rank < 0)
     }
 
-    /// `jre` in `33.0.0-jre`: another build of the same release, not an order.
-    fn variant(&self) -> Option<&str> {
-        let is_name = |part: &&Part| part.rank == WORD && !part.word.is_empty();
-        self.rest
-            .iter()
-            .rev()
-            .find(is_name)
-            .map(|part| part.word.as_str())
+    /// `jre` in `33.0.0-jre`, and `jre8` in `12.10.2.jre8`: another build of the
+    /// same release, not an order.
+    fn variant(&self) -> Option<String> {
+        let is_name = |part: &Part| part.rank == WORD && !part.word.is_empty();
+        let at = self.rest.iter().rposition(is_name)?;
+        let word = &self.rest[at].word;
+        let java = matches!(word.as_str(), "java" | "jdk" | "jre");
+        Some(match self.rest.get(at + 1) {
+            Some(next) if java && next.rank == NUMBER => format!("{word}{}", next.number),
+            _ => word.clone(),
+        })
     }
 }
 
@@ -279,12 +316,29 @@ fn parts(rules: Rules, rest: &str) -> Vec<Part> {
         return parts;
     }
 
+    // `1.0-1` is another spelling of `1.0.post1`.
+    if rules == Rules::Python
+        && let Some(after) = rest.strip_prefix('-')
+        && after.starts_with(|first: char| first.is_ascii_digit())
+    {
+        parts.push(Part {
+            rank: 1,
+            ..Part::END
+        });
+    }
     let mut rest = rest;
     while let Some(first) = rest.chars().next() {
         if first.is_ascii_digit() {
             let digits = leading(rest, |letter| letter.is_ascii_digit());
-            parts.push(Part::number(digits));
             rest = &rest[digits.len()..];
+            if rules == Rules::Maven && digits.len() == 8 && starts_with_time(rest) {
+                // `1.0-20240131.120000-1` is a snapshot.
+                parts.push(Part {
+                    rank: -1,
+                    ..Part::END
+                });
+            }
+            parts.push(Part::number(digits));
         } else if first.is_ascii_alphabetic() {
             let word = leading(rest, |letter| letter.is_ascii_alphabetic());
             rest = &rest[word.len()..];
@@ -309,6 +363,13 @@ fn parts(rules: Rules, rest: &str) -> Vec<Part> {
     parts
 }
 
+/// `.120000-1`, the end of a snapshot's version.
+fn starts_with_time(text: &str) -> bool {
+    text.strip_prefix('.')
+        .and_then(|text| text.split_once('-'))
+        .is_some_and(|(time, _)| time.len() == 6 && time.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
 /// Perl reads `1.1` as `1.100`: the digits after the point are a fraction.
 fn perl_decimal(text: &str) -> Option<Version> {
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
@@ -327,6 +388,9 @@ fn perl_decimal(text: &str) -> Option<Version> {
     let groups = fraction.as_bytes().chunks(3);
     let mut release = vec![number(whole)];
     release.extend(groups.map(|group| number(&String::from_utf8_lossy(group))));
+    while release.len() > 1 && release.last() == Some(&0) {
+        release.pop();
+    }
     let rest = if pre_release {
         vec![Part {
             rank: -1,
@@ -367,14 +431,15 @@ enum Range {
 #[derive(Debug)]
 enum Bound {
     Any,
-    /// The numbers before `.*`.
-    StartsWith(Vec<u64>),
+    /// The epoch, and the numbers before `.*`.
+    StartsWith(u64, Vec<u64>),
     AtLeast(Version),
     Above(Version),
     AtMost(Version),
     Below(Version),
-    /// Every release whose numbers come before these.
-    BelowNumbers(Vec<u64>),
+    /// Every release of this epoch or an older one whose numbers come before
+    /// these.
+    BelowNumbers(u64, Vec<u64>),
 }
 
 impl Range {
@@ -431,6 +496,11 @@ impl Range {
         {
             return false;
         }
+        // `<3` does not ask for a build from 2004.
+        let dated = |version: &Version| rules == Rules::Maven && version.epoch == 0;
+        if dated(&version) && named().next().is_some() && !named().any(dated) {
+            return false;
+        }
         // Asking for `33.0.0-android` never gives a `-jre`.
         if rules == Rules::Maven
             && named()
@@ -440,15 +510,18 @@ impl Range {
         }
         bounds.iter().all(|bound| match bound {
             Bound::Any => true,
-            Bound::StartsWith(numbers) => (numbers.iter().enumerate())
-                .all(|(at, number)| version.release.get(at).unwrap_or(&0) == number),
+            Bound::StartsWith(epoch, numbers) => {
+                version.epoch == *epoch
+                    && (numbers.iter().enumerate())
+                        .all(|(at, number)| version.release.get(at).unwrap_or(&0) == number)
+            }
             Bound::AtLeast(bound) => version >= *bound,
             Bound::Above(bound) => version > *bound,
             Bound::AtMost(bound) => version <= *bound,
             Bound::Below(bound) => version < *bound,
-            Bound::BelowNumbers(numbers) => {
-                compare_numbers(&version.release, numbers) == Ordering::Less
-            }
+            Bound::BelowNumbers(epoch, numbers) => (version.epoch.cmp(epoch))
+                .then_with(|| compare_numbers(&version.release, numbers))
+                .is_lt(),
         })
     }
 }
@@ -460,13 +533,20 @@ impl Bound {
             | Self::Above(version)
             | Self::AtMost(version)
             | Self::Below(version) => Some(version),
-            Self::Any | Self::StartsWith(_) | Self::BelowNumbers(_) => None,
+            Self::Any | Self::StartsWith(..) | Self::BelowNumbers(..) => None,
         }
     }
 }
 
 fn is_version_letter(letter: char) -> bool {
     letter.is_ascii_alphanumeric() || "._-+!~".contains(letter)
+}
+
+fn without_epoch(rules: Rules, text: &str) -> &str {
+    match text.split_once('!') {
+        Some((_, rest)) if rules == Rules::Python => rest,
+        _ => text,
+    }
 }
 
 fn bound(rules: Rules, operator: &str, text: &str, bounds: &mut Vec<Bound>) -> Option<()> {
@@ -478,8 +558,12 @@ fn bound(rules: Rules, operator: &str, text: &str, bounds: &mut Vec<Bound>) -> O
         .iter()
         .find_map(|end| text.strip_suffix(end));
     if let Some(start) = wildcard {
-        let numbers = start.split('.').map(|part| part.parse().ok());
-        bounds.push(Bound::StartsWith(numbers.collect::<Option<_>>()?));
+        let numbers = without_epoch(rules, start)
+            .split('.')
+            .map(|part| part.parse().ok());
+        let numbers = numbers.collect::<Option<_>>()?;
+        let epoch = Version::parse(rules, start).epoch;
+        bounds.push(Bound::StartsWith(epoch, numbers));
         return matches!(operator, "" | "=" | "==").then_some(());
     }
     let digits = text.trim_start_matches(['v', 'V']);
@@ -501,12 +585,16 @@ fn bound(rules: Rules, operator: &str, text: &str, bounds: &mut Vec<Bound>) -> O
         "" | "^" | "~" => {
             // The numbers as written: `~1.2.0` stays in 1.2, `~1` in 1.
             let end = |letter: char| !letter.is_ascii_digit() && letter != '.';
+            let digits = without_epoch(rules, digits);
             let written = digits.split(end).next().unwrap_or(digits);
             let written: Vec<u64> = written
                 .split('.')
                 .filter(|n| !n.is_empty())
                 .map(number)
                 .collect();
+            if written.is_empty() {
+                return None;
+            }
             let changes = if rules == Rules::Perl {
                 0
             } else if operator == "~" {
@@ -520,8 +608,8 @@ fn bound(rules: Rules, operator: &str, text: &str, bounds: &mut Vec<Bound>) -> O
             };
             let mut above = written[..=changes].to_vec();
             above[changes] = above[changes].saturating_add(1);
+            bounds.push(Bound::BelowNumbers(version.epoch, above));
             bounds.push(Bound::AtLeast(version));
-            bounds.push(Bound::BelowNumbers(above));
         }
         _ => return None,
     }
@@ -537,7 +625,7 @@ mod tests {
         for (registry, oldest_first) in [
             (
                 "maven",
-                "r09 1.0-alpha-1 1.0-beta2 1.0-M1 1.0-RC1 1.0-SNAPSHOT 1.0 1.0-sp1 1.0-jre 1.0-1 1.0.1",
+                "r09 20040616 1.0-test1 1.0-alpha-1 1.0-beta2 1.0-M1 1.0-RC1 1.0-SNAPSHOT 1.0-20240131.120000-1 1.0 1.0-sp1 1.0-jre 1.0-1 1.0.1",
             ),
             (
                 "nuget",
@@ -545,7 +633,7 @@ mod tests {
             ),
             (
                 "pypi",
-                "1.0.dev1 1.0a1.dev1 1.0a1 1.0b2 1.0rc1 1.0 1.0.post1 1.0.1 2004d 2024.1 1!0.5",
+                "1.0.dev1 1.0a 1.0a1.dev1 1.0a1 1.0b 1.0b2 1.0rc1 1.0 1.0-1 1.0.post2 1.0.1 2004d 2024.1 1!0.5",
             ),
             (
                 "rubygems",
@@ -555,7 +643,7 @@ mod tests {
                 "packagist",
                 "dev-main 1.0-dev 1.0-alpha1 1.0-beta1 1.0-RC1 v1.0 1.0-p1 1.0.0.1",
             ),
-            ("cpan", "0.09 1.002003 1.10 v1.101.0 1.9"),
+            ("cpan", "0.09 1.000 1.002003 v1.9 v1.10 1.10 v1.101.0 1.9"),
             ("cran", "1.0 1.0-2 1.0-10 1.1"),
             ("hackage", "0.11.3.1 0.12 1.2.3.4.5"),
             ("npm", "nonsense 1.0.0-rc.1 1.0.0 1.10.0"),
@@ -599,6 +687,22 @@ mod tests {
                 "4.2.22.Final",
             ),
             ("maven", "=r09", "r09 1.0", "r09"),
+            ("maven", ">=3.2.2", "3.2.2 20040616", "3.2.2"),
+            ("maven", "*", "3.2.2 20040616", "3.2.2"),
+            ("maven", "*", "20040616 20050101", "20050101"),
+            ("maven", "^20040616", "3.2.2 20040616", "20040616"),
+            ("maven", "^2.9", "2.9.0 2.10.0.pr3 2.10.0-nightly", "2.9.0"),
+            (
+                "maven",
+                "^12.1.0.jre8",
+                "12.1.0.jre8 12.10.2.jre11 12.10.2.jre8",
+                "12.10.2.jre8",
+            ),
+            ("pypi", "^2", "2.1 3!0.1", "2.1"),
+            ("pypi", "1.0.*", "1.0.4 1!1.0.5", "1.0.4"),
+            ("pypi", "1!1.0.*", "1.0.4 1!1.0.5", "1!1.0.5"),
+            ("pypi", "^1.0", "1.0 1.1a 1.1b", "1.0"),
+            ("cpan", ">=v1.9", "v1.9 v1.10", "v1.10"),
             ("maven", ">=1.0-rc1 <2", "1.0-rc1 1.0-rc2", "1.0-rc2"),
             ("pypi", "^2", "2.0 2.1.post1 2.2rc1 3.0a1", "2.1.post1"),
             (
@@ -615,6 +719,7 @@ mod tests {
             ("hackage", "*", "2.1.1 2.1.5", "2.1.5"),
             ("npm", "=1.0.0-rc.1", "1.0.0-rc.1 1.0.0", "1.0.0-rc.1"),
             ("go-proxy", "v1.4.0", "v1.4.0 v1.5.0", "v1.4.0"),
+            ("go-proxy", "=v1.4.0", "v1.4.0 v1.5.0", "v1.4.0"),
         ] {
             let versions: Vec<_> = versions.split(' ').map(str::to_string).collect();
             assert_eq!(
@@ -631,6 +736,7 @@ mod tests {
         for (registry, requirement, versions) in [
             ("maven", "^5", "5.0.0.Alpha2 5.0-SNAPSHOT 6.0"),
             ("maven", "=1.0", "1.0.0 1.0.1"),
+            ("maven", "<3", "20040616 3.0"),
             ("nuget", "^7", "7.0.0-preview.1 8.0.0-rc.1"),
             ("pypi", "<2", "2.0a1 2.0"),
             ("rubygems", "^0.2.3", "0.2.2 0.3.0"),
@@ -655,6 +761,7 @@ mod tests {
             ("maven", "r09", "r09"),
             ("packagist", "dev-main", "dev-main"),
             ("pypi", "2004d", "^2004d"),
+            ("pypi", "1!2.0", "^1!2.0"),
             ("go-proxy", "v1.4.0", "v1.4.0"),
         ] {
             let found = other_registry_requirement_for(registry, latest);
@@ -682,6 +789,17 @@ mod tests {
                 let result = validate_other_registry_requirement(registry, requirement);
                 assert!(result.is_err(), "{registry} `{requirement}`");
             }
+        }
+        for (registry, requirement) in [
+            ("go-proxy", "^1"),
+            ("go-proxy", "*"),
+            ("go-proxy", "latest"),
+            ("npm", "latest"),
+            ("crates-io", "one"),
+            ("pypi", "^1!"),
+        ] {
+            let result = validate_other_registry_requirement(registry, requirement);
+            assert!(result.is_err(), "{registry} `{requirement}`");
         }
     }
 }
