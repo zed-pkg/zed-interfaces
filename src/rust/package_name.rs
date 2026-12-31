@@ -223,6 +223,17 @@ pub fn package_wire_name<'a>(project: Option<&str>, name: &'a str) -> Cow<'a, st
     }
 }
 
+/// The folder after the org's folder where the package is installed: its wire
+/// name, except for an encoded name from another registry, which is spelled so
+/// that letter case does not matter.
+pub fn package_folder_name<'a>(project: Option<&str>, name: &'a str) -> Cow<'a, str> {
+    match project {
+        Some(_) => package_wire_name(project, name),
+        None => crate::other_registry::other_registry_folder_name(name)
+            .map_or(Cow::Borrowed(name), Cow::Owned),
+    }
+}
+
 fn spell(level: &str) -> Cow<'_, str> {
     if level.contains('.') {
         Cow::Owned(format!("'{level}'"))

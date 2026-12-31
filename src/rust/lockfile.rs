@@ -8,7 +8,7 @@ use crate::manifest::is_slug;
 use crate::native_dependency::NativeDependencyLock;
 use crate::native_registry::NativeRegistry;
 use crate::nix::NixAdapterRecord;
-use crate::other_registry::is_other_registry_name;
+use crate::other_registry::{OTHER_REGISTRIES, is_other_registry_name};
 use crate::package_name::{is_package_name_part, package_identity, package_wire_name};
 
 type NativeDependencyKey = (NativeRegistry, String);
@@ -388,7 +388,14 @@ fn validate_locked_entries(
                 &label,
                 "org must be a lowercase slug using letters, digits, and interior hyphens",
             );
-        } else if !is_slug(&package.name) && !is_other_registry_name(&package.org, &package.name) {
+        } else if OTHER_REGISTRIES.contains(&package.org.as_str()) {
+            if !is_other_registry_name(&package.org, &package.name) {
+                return invalid_package(
+                    &label,
+                    "name is not the accepted name of a package in that registry",
+                );
+            }
+        } else if !is_slug(&package.name) {
             return invalid_package(
                 &label,
                 "name must be a lowercase slug using letters, digits, and interior hyphens",
