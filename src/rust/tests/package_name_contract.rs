@@ -106,7 +106,7 @@ fn every_name_the_spec_allows_has_one_spelling() {
             "code-host" => PackageOwnerKind::CodeHost,
             other => panic!("unknown kind {other}"),
         };
-        assert_eq!(parsed.owner_kind(), Some(kind), "{name}");
+        assert_eq!(parsed.owner_kind(), kind, "{name}");
         assert_eq!(parsed.project(), text(case, "project"));
         assert_eq!(parsed.package(), text(case, "package"));
         assert_eq!(parsed.to_string(), name);
@@ -152,12 +152,16 @@ fn a_wrong_marker_says_what_to_write() {
 }
 
 #[test]
-fn a_quoted_owner_is_never_the_domains_owner() {
-    let quoted = PackageName::parse_foreign("@'org.foobar'.net.http").unwrap();
-    let domain = PackageName::parse("org.foobar.net.http").unwrap();
-    assert_ne!(quoted, domain);
-    assert_ne!(quoted.to_string(), domain.to_string());
-    assert_eq!(quoted.owner_kind(), None);
+fn an_error_shows_control_characters_as_text() {
+    for name in [
+        "@foo.abc.x\u{1b}[31m",
+        "@org.f\no.abc.xyz",
+        "\u{1b}",
+        "@foo/\r.a.b",
+    ] {
+        let message = PackageName::parse(name).unwrap_err().to_string();
+        assert!(!message.chars().any(char::is_control), "{message:?}");
+    }
 }
 
 #[test]
@@ -180,6 +184,9 @@ fn owners_and_npm_names_that_would_move_a_part_are_refused() {
     ] {
         assert!(!is_package_owner(org), "{org:?}");
     }
+    let long = format!("org.{0}.{0}.{0}", "a".repeat(63));
+    assert!(is_package_owner(&long));
+    assert!(!is_package_owner(&format!("{long}.{}", "a".repeat(63))));
     for npm in [
         "org.foo/abc.xyz",
         "@org.foo/abc.xyz.more",

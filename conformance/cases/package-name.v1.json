@@ -56,16 +56,6 @@
         "npm": "@org/project.1.foo"
       },
       {
-        "name": "@'org.foobar'.net.http",
-        "native": false,
-        "levels": [
-          "org.foobar",
-          "net",
-          "http"
-        ],
-        "npm": "@org.foobar/net.http"
-      },
-      {
         "name": "@acme.net.'lodash.get'",
         "native": false,
         "levels": [
@@ -108,6 +98,7 @@
       "@acme.x'net.1'.http",
       "@acme.''.http",
       "@'org.foobar'.http",
+      "@'org.foobar'.net.http",
       "@acme.'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'.http"
     ],
     "imports": [

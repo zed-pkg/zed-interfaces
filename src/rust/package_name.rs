@@ -81,37 +81,30 @@ pub const PACKAGE_OWNER_PATTERN: &str = concat!("^(?:[a-z0-9][a-z0-9_-]*|", long
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PackageNameError {
-    #[error(
-        "package name `{0}` must start with `@`, as in `@account.project.package`; the owner of a domain writes at least four parts, as in `org.example.project.package`"
-    )]
+    #[error("package name `{}` must start with `@`, as in `@account.project.package`; the owner of a domain writes at least four parts, as in `org.example.project.package`", .0.escape_debug())]
     MissingAt(String),
-    #[error(
-        "package name `{0}` must be `@account.project.package`, or `org.example.project.package` for the owner of example.org"
-    )]
+    #[error("package name `{}` must be `@account.project.package`, or `org.example.project.package` for the owner of example.org", .0.escape_debug())]
     WrongLevelCount(String),
-    #[error("package name `{0}` uses `/`; write it with dots, as in `@account.project.package`")]
+    #[error("package name `{}` uses `/`; write it with dots, as in `@account.project.package`", .0.escape_debug())]
     Slash(String),
-    #[error(
-        "`{level}` in package name `{name}` must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit"
-    )]
+    #[error("`{}` in package name `{}` must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit", .level.escape_debug(), .name.escape_debug())]
     InvalidLevel { name: String, level: String },
-    #[error(
-        "`{label}` in package name `{name}` cannot be part of a domain: use 1 to 63 lowercase letters, digits or inner `-`, and put the domain's ending first, as in `org.example`"
-    )]
+    #[error("`{}` in package name `{}` cannot be part of a domain: use 1 to 63 lowercase letters, digits or inner `-`, and put the domain's ending first, as in `org.example`", .label.escape_debug(), .name.escape_debug())]
     InvalidDomainLabel { name: String, label: String },
-    #[error("Drop the @: `{name}` belongs to a domain, so write `{}`", name.trim_start_matches('@'))]
+    #[error("Drop the @: `{}` belongs to a domain, so write `{}`",
+ .name.escape_debug(), .name.trim_start_matches('@').escape_debug())]
     DropAt { name: String },
-    #[error("Add @: `{name}` belongs to an account, so write `@{name}`")]
+    #[error("Add @: `{0}` belongs to an account, so write `@{0}`", .name.escape_debug())]
     AddAt { name: String },
-    #[error(
-        "package name `{0}` starts with a code host; write `@com.gitlab.account.project.package`, with com.gitlab, org.bitbucket or com.github"
-    )]
+    #[error("package name `{}` starts with a code host; write `@com.gitlab.account.project.package`, with com.gitlab, org.bitbucket or com.github", .0.escape_debug())]
     CodeHost(String),
-    #[error("package name `{0}` is longer than {PACKAGE_NAME_MAX} characters")]
+    #[error("package name `{}` is longer than {PACKAGE_NAME_MAX} characters", .0.escape_debug())]
     TooLong(String),
-    #[error("package name `{0}` has quotes that are not closed or not needed")]
+    #[error("package name `{}` has quotes that are not closed or not needed", .0.escape_debug())]
     InvalidQuotes(String),
-    #[error("package name `{0}` has a quoted level; Zed names have no dots inside a level")]
+    #[error("the owner in package name `{}` cannot be quoted; the owner of a domain is written without `@`, as in `org.example.project.package`", .0.escape_debug())]
+    QuotedOwner(String),
+    #[error("package name `{}` has a quoted level; Zed names have no dots inside a level", .0.escape_debug())]
     QuotedLevel(String),
 }
 
@@ -136,8 +129,7 @@ pub struct PackageName {
     org: String,
     project: String,
     package: String,
-    /// None for a quoted owner, which only a source other than Zed can have.
-    kind: Option<PackageOwnerKind>,
+    kind: PackageOwnerKind,
 }
 
 impl PackageName {
@@ -161,11 +153,13 @@ impl PackageName {
             check_level(name, level, *quoted)?;
         }
         match <[(&str, bool); 3]>::try_from(levels) {
-            Ok([(org, quoted), (project, _), (package, _)]) => Ok(Self {
+            // It would have the npm name and the folders of a domain's package.
+            Ok([(_, true), _, _]) => Err(PackageNameError::QuotedOwner(name.to_string())),
+            Ok([(org, false), (project, _), (package, _)]) => Ok(Self {
                 org: org.to_string(),
                 project: project.to_string(),
                 package: package.to_string(),
-                kind: (!quoted).then_some(PackageOwnerKind::Github),
+                kind: PackageOwnerKind::Github,
             }),
             Err(_) => Err(PackageNameError::WrongLevelCount(name.to_string())),
         }
@@ -199,7 +193,7 @@ impl PackageName {
             },
             project: project.to_string(),
             package: package.to_string(),
-            kind: Some(kind),
+            kind,
         })
     }
 
@@ -245,8 +239,7 @@ impl PackageName {
         &self.org
     }
 
-    /// None when the owner was quoted, so the name cannot exist on Zed.
-    pub fn owner_kind(&self) -> Option<PackageOwnerKind> {
+    pub fn owner_kind(&self) -> PackageOwnerKind {
         self.kind
     }
 
@@ -260,7 +253,7 @@ impl PackageName {
 
     /// True when no part was quoted, so the name can exist on Zed.
     pub fn is_native(&self) -> bool {
-        self.kind.is_some() && !self.project.contains('.') && !self.package.contains('.')
+        !self.project.contains('.') && !self.package.contains('.')
     }
 
     /// The levels without quotes, for folder names and web addresses.
@@ -268,8 +261,7 @@ impl PackageName {
         [&self.org, &self.project, &self.package]
     }
 
-    /// The usual npm name, `@org/project.package`. For a name that is not
-    /// native it can equal the npm name of a native one.
+    /// The usual npm name, `@org/project.package`.
     pub fn npm_name(&self) -> String {
         let owner = self.org.trim_start_matches('@');
         format!("@{owner}/{}.{}", self.project, self.package)
@@ -337,7 +329,15 @@ fn is_domain_label(label: &str) -> bool {
 
 /// True for an owner as the `org` field holds it: `foo`, `org.foo` or
 /// `@com.gitlab.foo`. See [`PackageName::org`].
+///
+/// This is about the spelling alone. It accepts `org.foo.abc`, although nobody
+/// can claim a subdomain: only a registry with the Public Suffix List knows
+/// that `uk.co.foo` is a domain and `org.foo.abc` is not.
 pub fn is_package_owner(org: &str) -> bool {
+    // A project and a package follow, each with a dot and at least one letter.
+    if org.len() > PACKAGE_NAME_MAX - 4 {
+        return false;
+    }
     if !org.contains('.') {
         return is_package_name_part(org);
     }
@@ -453,9 +453,8 @@ impl fmt::Display for PackageName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [_, project, package] = self.levels().map(spell);
         match self.kind {
-            Some(PackageOwnerKind::Github) => write!(f, "@{}.{project}.{package}", self.org),
-            Some(_) => write!(f, "{}.{project}.{package}", self.org),
-            None => write!(f, "@'{}'.{project}.{package}", self.org),
+            PackageOwnerKind::Github => write!(f, "@{}.{project}.{package}", self.org),
+            _ => write!(f, "{}.{project}.{package}", self.org),
         }
     }
 }
