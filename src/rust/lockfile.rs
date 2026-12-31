@@ -8,6 +8,7 @@ use crate::manifest::is_slug;
 use crate::native_dependency::NativeDependencyLock;
 use crate::native_registry::NativeRegistry;
 use crate::nix::NixAdapterRecord;
+use crate::other_registry::{OTHER_REGISTRIES, is_other_registry_name};
 use crate::package_name::{is_package_name_part, package_identity, package_wire_name};
 
 type NativeDependencyKey = (NativeRegistry, String);
@@ -65,7 +66,9 @@ pub struct LockedPackage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(regex(pattern = r"^[a-z0-9][a-z0-9_-]{0,63}$"))]
     pub project: Option<String>,
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
+    /// The package's own name. For another registry in place of the org, the
+    /// exact name there, such as `@types/node`.
+    #[schemars(length(min = 1), regex(pattern = r"^[A-Za-z0-9@._+~:/-]+$"))]
     pub name: String,
     #[schemars(length(min = 1))]
     pub version: String,
@@ -385,6 +388,13 @@ fn validate_locked_entries(
                 &label,
                 "org must be a lowercase slug using letters, digits, and interior hyphens",
             );
+        } else if OTHER_REGISTRIES.contains(&package.org.as_str()) {
+            if !is_other_registry_name(&package.org, &package.name) {
+                return invalid_package(
+                    &label,
+                    "name is not the accepted name of a package in that registry",
+                );
+            }
         } else if !is_slug(&package.name) {
             return invalid_package(
                 &label,
@@ -822,11 +832,11 @@ source = "file:///tmp/registry"
         assert_eq!(package["properties"]["sha256"]["minLength"], 64);
         assert_eq!(package["properties"]["sha256"]["maxLength"], 64);
         assert_eq!(package["properties"]["size"]["minimum"], 1);
-        for identity in ["org", "name"] {
-            assert_eq!(
-                package["properties"][identity]["pattern"],
-                r"^[a-z0-9][a-z0-9_-]*$"
-            );
+        for (identity, pattern) in [
+            ("org", r"^[a-z0-9][a-z0-9_-]*$"),
+            ("name", r"^[A-Za-z0-9@._+~:/-]+$"),
+        ] {
+            assert_eq!(package["properties"][identity]["pattern"], pattern);
         }
         for optional in ["project", "unverified"] {
             assert!(
