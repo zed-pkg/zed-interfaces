@@ -1,6 +1,7 @@
 use schemars::schema_for;
 use serde_json::Value;
 use zed_interfaces::Manifest;
+use zed_interfaces::package_name::PACKAGE_OWNER_PATTERN;
 
 const MANIFEST_SCHEMA: &str = include_str!("../../../schemas/manifest.json");
 const SLUG_PATTERN: &str = r"^[a-z0-9][a-z0-9_-]*$";
@@ -17,8 +18,12 @@ fn checked_in_manifest_schema_matches_the_public_contract() {
     for identity in ["org", "name"] {
         assert!(required.iter().any(|field| field == identity));
         assert_eq!(package["properties"][identity]["minLength"], 1);
-        assert_eq!(package["properties"][identity]["pattern"], SLUG_PATTERN);
     }
+    assert_eq!(
+        package["properties"]["org"]["pattern"],
+        PACKAGE_OWNER_PATTERN
+    );
+    assert_eq!(package["properties"]["name"]["pattern"], SLUG_PATTERN);
 }
 
 #[test]

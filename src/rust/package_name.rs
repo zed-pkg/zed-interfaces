@@ -1,13 +1,22 @@
-//! Package names with three levels: organization, project and package.
+//! Package names: an owner, a project and a package.
 //!
-//! The canonical spelling is `@org.project.package`. No level of a Zed name
-//! contains a dot. A package manager that Zed wraps may allow one; such a level
-//! is written in single quotes, as in `@org.'project.1'.foo`, and is accepted
-//! only by [`PackageName::parse_foreign`].
+//! The last two parts are always the project and the package. Everything in
+//! front of them is the owner, and it has one of three kinds:
 //!
-//! The rules match the Atto specification, `language/package-dependencies-v1.md`.
-//! The older two-level `org/name` identity is not a package name here. Callers
-//! that still read it use [`crate::manifest::is_dependency_key`].
+//! - `org.foo.project.package`: whoever proved that they own the domain foo.org;
+//! - `@foo.project.package`: the GitHub account foo;
+//! - `@com.gitlab.foo.project.package`: the account foo at another code host.
+//!
+//! The `@` is part of the name. A name with the wrong marker is refused, so no
+//! package has two spellings.
+//!
+//! No part of a Zed name contains a dot. A package manager that Zed wraps may
+//! allow one; such a part is written in single quotes, as in
+//! `@org.'project.1'.foo`, and is accepted only by [`PackageName::parse_foreign`].
+//!
+//! The rules match the Atto specification, `language/package-names-v1.md`, and
+//! run its cases. The older two-level `org/name` identity is not a package name
+//! here. Callers that still read it use [`crate::manifest::is_dependency_key`].
 
 use std::borrow::Cow;
 use std::fmt;
@@ -21,38 +30,114 @@ pub const PACKAGE_NAME_LEVEL_MAX: usize = 64;
 /// Longest quoted level, in bytes, not counting the quotes.
 pub const PACKAGE_NAME_QUOTED_LEVEL_MAX: usize = 128;
 
+/// Longest native name, in bytes, with its `@`. It is npm's limit.
+pub const PACKAGE_NAME_MAX: usize = 214;
+
+/// Code hosts whose accounts can own packages, written like a domain.
+pub const CODE_HOSTS: &[&str] = &["com.gitlab", "org.bitbucket", "com.github"];
+/// Code hosts kept for later. No name may start with one of them.
+pub const RESERVED_CODE_HOSTS: &[&str] = &["org.codeberg", "co.huggingface"];
+
+macro_rules! level {
+    () => {
+        "[a-z0-9][a-z0-9_-]{0,63}"
+    };
+}
+macro_rules! label {
+    () => {
+        "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    };
+}
+macro_rules! long_owner {
+    () => {
+        concat!(
+            label!(),
+            r"(?:\.",
+            label!(),
+            r")+|@(?:com\.gitlab|org\.bitbucket|com\.github)\.",
+            level!()
+        )
+    };
+}
+
 /// Pattern of a native name. It has no lookaround, so every JSON Schema
-/// validator in the fleet can run it.
-pub const PACKAGE_NAME_PATTERN: &str =
-    r"^@[a-z0-9][a-z0-9_-]{0,63}\.[a-z0-9][a-z0-9_-]{0,63}\.[a-z0-9][a-z0-9_-]{0,63}$";
+/// validator in the fleet can run it. It is wider than [`PackageName::parse`],
+/// which also refuses a code host without its `@`.
+pub const PACKAGE_NAME_PATTERN: &str = concat!(
+    "^(?:@",
+    level!(),
+    "|",
+    long_owner!(),
+    r")\.",
+    level!(),
+    r"\.",
+    level!(),
+    "$"
+);
+
+/// Pattern of the `org` field. A GitHub account has no `@` there, because older
+/// packages wrote it that way. Wider than [`is_package_owner`], as above.
+pub const PACKAGE_OWNER_PATTERN: &str = concat!("^(?:[a-z0-9][a-z0-9_-]*|", long_owner!(), ")$");
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PackageNameError {
-    #[error("package name `{0}` must start with `@`, as in `@org.project.package`")]
+    #[error(
+        "package name `{0}` must start with `@`, as in `@account.project.package`; the owner of a domain writes at least four parts, as in `org.example.project.package`"
+    )]
     MissingAt(String),
-    #[error("package name `{0}` must have exactly three levels: `@org.project.package`")]
+    #[error(
+        "package name `{0}` must be `@account.project.package`, or `org.example.project.package` for the owner of example.org"
+    )]
     WrongLevelCount(String),
-    #[error("package name `{0}` uses `/`; write `@org.project.package` with dots")]
+    #[error("package name `{0}` uses `/`; write it with dots, as in `@account.project.package`")]
     Slash(String),
     #[error(
         "`{level}` in package name `{name}` must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit"
     )]
     InvalidLevel { name: String, level: String },
+    #[error(
+        "`{label}` in package name `{name}` cannot be part of a domain: use 1 to 63 lowercase letters, digits or inner `-`, and put the domain's ending first, as in `org.example`"
+    )]
+    InvalidDomainLabel { name: String, label: String },
+    #[error("Drop the @: `{name}` belongs to a domain, so write `{}`", name.trim_start_matches('@'))]
+    DropAt { name: String },
+    #[error("Add @: `{name}` belongs to an account, so write `@{name}`")]
+    AddAt { name: String },
+    #[error(
+        "package name `{0}` starts with a code host; write `@com.gitlab.account.project.package`, with com.gitlab, org.bitbucket or com.github"
+    )]
+    CodeHost(String),
+    #[error("package name `{0}` is longer than {PACKAGE_NAME_MAX} characters")]
+    TooLong(String),
     #[error("package name `{0}` has quotes that are not closed or not needed")]
     InvalidQuotes(String),
     #[error("package name `{0}` has a quoted level; Zed names have no dots inside a level")]
     QuotedLevel(String),
 }
 
-/// A validated three-level package name.
+/// Who may publish under an owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum PackageOwnerKind {
+    /// `org.foo`: the owner of the domain foo.org.
+    Domain,
+    /// `@foo`: the GitHub account foo.
+    Github,
+    /// `@com.gitlab.foo`: an account at another code host, or a GitHub account
+    /// that is named like a domain ending.
+    CodeHost,
+}
+
+/// A validated package name.
 ///
-/// Levels are stored without quotes. A level contains a dot only when the name
-/// came from [`PackageName::parse_foreign`].
+/// Parts are stored without quotes. A project or package contains a dot only
+/// when the name came from [`PackageName::parse_foreign`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PackageName {
     org: String,
     project: String,
     package: String,
+    /// None for a quoted owner, which only a source other than Zed can have.
+    kind: Option<PackageOwnerKind>,
 }
 
 impl PackageName {
@@ -66,30 +151,74 @@ impl PackageName {
         }
     }
 
-    /// Parse a name from a source other than Zed, which may have quoted levels.
+    /// Parse a name from a source other than Zed, which may have quoted parts.
     pub fn parse_foreign(name: &str) -> Result<Self, PackageNameError> {
+        if !name.contains('\'') {
+            return Self::parse_unquoted(name);
+        }
         let levels = split_levels(name)?;
         for (level, quoted) in &levels {
             check_level(name, level, *quoted)?;
         }
         match <[(&str, bool); 3]>::try_from(levels) {
-            Ok([(org, _), (project, _), (package, _)]) => Ok(Self {
+            Ok([(org, quoted), (project, _), (package, _)]) => Ok(Self {
                 org: org.to_string(),
                 project: project.to_string(),
                 package: package.to_string(),
+                kind: (!quoted).then_some(PackageOwnerKind::Github),
             }),
             Err(_) => Err(PackageNameError::WrongLevelCount(name.to_string())),
         }
     }
 
-    /// Parse the npm spelling `@org/project.package` of a native name.
-    pub fn parse_npm(name: &str) -> Result<Self, PackageNameError> {
-        match name.split_once('/') {
-            Some((org, rest)) if !org.contains('.') && !rest.contains('/') => {
-                Self::parse(&format!("{org}.{rest}"))
-            }
-            _ => Err(PackageNameError::WrongLevelCount(name.to_string())),
+    fn parse_unquoted(name: &str) -> Result<Self, PackageNameError> {
+        let (at, rest) = match name.strip_prefix('@') {
+            Some(rest) => (true, rest),
+            None => (false, name),
+        };
+        let parts: Vec<&str> = rest.split('.').collect();
+        let (owner, project, package) = match parts.as_slice() {
+            [_, _, _] if !at => return Err(PackageNameError::MissingAt(name.to_string())),
+            [owner @ .., project, package] if !owner.is_empty() => (owner, *project, *package),
+            _ => return Err(PackageNameError::WrongLevelCount(name.to_string())),
+        };
+        if rest.contains('/') {
+            return Err(PackageNameError::Slash(name.to_string()));
         }
+        if name.len() > PACKAGE_NAME_MAX {
+            return Err(PackageNameError::TooLong(name.to_string()));
+        }
+        check_level(name, project, false)?;
+        check_level(name, package, false)?;
+        let kind = owner_kind(name, at, owner)?;
+        let owner = owner.join(".");
+        Ok(Self {
+            org: match kind {
+                PackageOwnerKind::CodeHost => format!("@{owner}"),
+                PackageOwnerKind::Domain | PackageOwnerKind::Github => owner,
+            },
+            project: project.to_string(),
+            package: package.to_string(),
+            kind: Some(kind),
+        })
+    }
+
+    /// Parse the npm spelling of a native name: `@org.foo/project.package` for a
+    /// domain, `@foo/project.package` for a GitHub account. npm needs an `@` in
+    /// front of every owner, so the owner itself tells the two apart.
+    pub fn parse_npm(name: &str) -> Result<Self, PackageNameError> {
+        let wrong = || PackageNameError::WrongLevelCount(name.to_string());
+        let (owner, rest) = name
+            .strip_prefix('@')
+            .and_then(|scoped| scoped.split_once('/'))
+            .filter(|(owner, _)| !owner.starts_with('@'))
+            .ok_or_else(wrong)?;
+        // Without this, a dot in the wrong place would move a part into the owner.
+        if rest.split('.').count() != 2 {
+            return Err(wrong());
+        }
+        let account = !owner.contains('.') || code_host(owner, CODE_HOSTS);
+        Self::parse(&format!("{}{owner}.{rest}", if account { "@" } else { "" }))
     }
 
     /// Split an import source such as `@org.project.package/net/http` into the
@@ -109,8 +238,16 @@ impl PackageName {
         }
     }
 
+    /// The owner as the `org` field and web addresses hold it: `foo` for a
+    /// GitHub account, `org.foo` for a domain, `@com.gitlab.foo` for an account
+    /// at another code host. [`package_identity`] turns it back into a name.
     pub fn org(&self) -> &str {
         &self.org
+    }
+
+    /// None when the owner was quoted, so the name cannot exist on Zed.
+    pub fn owner_kind(&self) -> Option<PackageOwnerKind> {
+        self.kind
     }
 
     pub fn project(&self) -> &str {
@@ -121,9 +258,9 @@ impl PackageName {
         &self.package
     }
 
-    /// True when no level contains a dot, so the name can exist on Zed.
+    /// True when no part was quoted, so the name can exist on Zed.
     pub fn is_native(&self) -> bool {
-        self.levels().iter().all(|level| !level.contains('.'))
+        self.kind.is_some() && !self.project.contains('.') && !self.package.contains('.')
     }
 
     /// The levels without quotes, for folder names and web addresses.
@@ -131,9 +268,11 @@ impl PackageName {
         [&self.org, &self.project, &self.package]
     }
 
-    /// The usual npm name, `@org/project.package`.
+    /// The usual npm name, `@org/project.package`. For a name that is not
+    /// native it can equal the npm name of a native one.
     pub fn npm_name(&self) -> String {
-        format!("@{}/{}.{}", self.org, self.project, self.package)
+        let owner = self.org.trim_start_matches('@');
+        format!("@{owner}/{}.{}", self.project, self.package)
     }
 
     /// Key under which two names count as the same, because `-` and `_` both
@@ -142,6 +281,71 @@ impl PackageName {
     pub fn collision_key(&self) -> String {
         self.to_string().replace('-', "_")
     }
+}
+
+/// True when `owner` is one of `hosts` or starts with one.
+fn code_host(owner: &str, hosts: &[&str]) -> bool {
+    hosts.iter().any(|host| {
+        owner
+            .strip_prefix(host)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    })
+}
+
+fn owner_kind(name: &str, at: bool, owner: &[&str]) -> Result<PackageOwnerKind, PackageNameError> {
+    if let ([account], true) = (owner, at) {
+        check_level(name, account, false)?;
+        return Ok(PackageOwnerKind::Github);
+    }
+    let joined = owner.join(".");
+    if code_host(&joined, RESERVED_CODE_HOSTS) {
+        return Err(PackageNameError::CodeHost(name.to_string()));
+    }
+    if code_host(&joined, CODE_HOSTS) {
+        let [_, _, account] = owner else {
+            return Err(PackageNameError::CodeHost(name.to_string()));
+        };
+        check_level(name, account, false)?;
+        return if at {
+            Ok(PackageOwnerKind::CodeHost)
+        } else {
+            Err(PackageNameError::AddAt {
+                name: name.to_string(),
+            })
+        };
+    }
+    let all_digits = |label: &str| label.bytes().all(|byte| byte.is_ascii_digit());
+    for (index, label) in owner.iter().enumerate() {
+        if !is_domain_label(label) || (index == 0 && all_digits(label)) {
+            return Err(PackageNameError::InvalidDomainLabel {
+                name: name.to_string(),
+                label: label.to_string(),
+            });
+        }
+    }
+    if at {
+        return Err(PackageNameError::DropAt {
+            name: name.to_string(),
+        });
+    }
+    Ok(PackageOwnerKind::Domain)
+}
+
+fn is_domain_label(label: &str) -> bool {
+    label.len() <= 63 && crate::manifest::is_slug(label)
+}
+
+/// True for an owner as the `org` field holds it: `foo`, `org.foo` or
+/// `@com.gitlab.foo`. See [`PackageName::org`].
+pub fn is_package_owner(org: &str) -> bool {
+    if !org.contains('.') {
+        return is_package_name_part(org);
+    }
+    let (at, rest) = match org.strip_prefix('@') {
+        Some(rest) => (true, rest),
+        None => (false, org),
+    };
+    owner_kind(org, at, &rest.split('.').collect::<Vec<_>>()).is_ok()
 }
 
 /// Split at the dots outside quotes. Each level comes without its quotes, and
@@ -202,10 +406,13 @@ pub fn is_package_name_part(part: &str) -> bool {
         })
 }
 
-/// The identity that Zed prints, compares and locks: `@org.project.name`, or
-/// `org/name` for an older two-level package.
+/// The identity that Zed prints, compares and locks: `@foo.project.name`,
+/// `org.foo.project.name` or `@com.gitlab.foo.project.name`, or `org/name` for
+/// an older two-level package.
 pub fn package_identity(org: &str, project: Option<&str>, name: &str) -> String {
     match project {
+        // Only a GitHub account is held without the marker its name has.
+        Some(project) if org.contains('.') => format!("{org}.{project}.{name}"),
         Some(project) => format!("@{org}.{project}.{name}"),
         None => format!("{org}/{name}"),
     }
@@ -244,8 +451,12 @@ fn spell(level: &str) -> Cow<'_, str> {
 
 impl fmt::Display for PackageName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let [org, project, package] = self.levels().map(spell);
-        write!(f, "@{org}.{project}.{package}")
+        let [_, project, package] = self.levels().map(spell);
+        match self.kind {
+            Some(PackageOwnerKind::Github) => write!(f, "@{}.{project}.{package}", self.org),
+            Some(_) => write!(f, "{}.{project}.{package}", self.org),
+            None => write!(f, "@'{}'.{project}.{package}", self.org),
+        }
     }
 }
 
@@ -280,7 +491,8 @@ impl JsonSchema for PackageName {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
             "type": "string",
-            "description": "Package name with three levels: `@org.project.package`.",
+            "description": "Package name: `@account.project.package`, or `org.example.project.package` for the owner of example.org.",
+            "maxLength": PACKAGE_NAME_MAX,
             "pattern": PACKAGE_NAME_PATTERN,
         })
     }

@@ -160,7 +160,10 @@ pub use oci::{
     ZED_OCI_MANIFEST_MEDIA_TYPE_V1, ZED_OCI_PACKAGE_TAR_GZ_MEDIA_TYPE_V1,
     ZED_OCI_PACKAGE_ZIP_MEDIA_TYPE_V1,
 };
-pub use package_name::{PackageName, PackageNameError, package_identity, package_wire_name};
+pub use package_name::{
+    PackageName, PackageNameError, PackageOwnerKind, is_package_owner, package_identity,
+    package_wire_name,
+};
 pub use recovery::artifact_recovery_locators;
 pub use registry_protocol_v1::{
     REGISTRY_ARCHIVE_MANIFEST_SCHEMA_V1, REGISTRY_CHECKPOINT_SCHEMA_V1,

@@ -9,7 +9,10 @@ use crate::native_dependency::NativeDependencyLock;
 use crate::native_registry::NativeRegistry;
 use crate::nix::NixAdapterRecord;
 use crate::other_registry::{OTHER_REGISTRIES, is_other_registry_name};
-use crate::package_name::{is_package_name_part, package_identity, package_wire_name};
+use crate::package_name::{
+    PACKAGE_OWNER_PATTERN, PackageName, is_package_name_part, is_package_owner, package_identity,
+    package_wire_name,
+};
 
 type NativeDependencyKey = (NativeRegistry, String);
 type NixAdapterKey = (String, String, String, Option<String>, u8, String, String);
@@ -59,7 +62,9 @@ pub struct Lockfile {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct LockedPackage {
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
+    /// Owner of the package, or the id of another registry. See
+    /// [`PackageName::org`].
+    #[schemars(length(min = 1), regex(pattern = PACKAGE_OWNER_PATTERN))]
     pub org: String,
     /// Middle level of a three-level name, `@org.project.name`. Absent for an
     /// older two-level `org/name` package, whose levels allow no underscore.
@@ -378,14 +383,24 @@ fn validate_locked_entries(
             return Err(duplicate(label));
         }
         if let Some(project) = &package.project {
-            if ![&package.org, project, &package.name]
+            if !is_package_owner(&package.org) {
+                return invalid_package(
+                    &label,
+                    "org must be an account such as `foo`, a domain such as `org.foo`, or `@com.gitlab.foo`",
+                );
+            }
+            if ![project, &package.name]
                 .into_iter()
                 .all(|level| is_package_name_part(level))
             {
                 return invalid_package(
                     &label,
-                    "each level must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit",
+                    "project and name must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit",
                 );
+            }
+            // Each part is fine here, so this refuses only a name that is too long.
+            if PackageName::parse(&label).is_err() {
+                return invalid_package(&label, "the name must have at most 214 characters");
             }
         } else if !is_slug(&package.org) {
             return invalid_package(
@@ -838,7 +853,7 @@ source = "file:///tmp/registry"
         assert_eq!(package["properties"]["sha256"]["maxLength"], 64);
         assert_eq!(package["properties"]["size"]["minimum"], 1);
         for (identity, pattern) in [
-            ("org", r"^[a-z0-9][a-z0-9_-]*$"),
+            ("org", PACKAGE_OWNER_PATTERN),
             ("name", r"^[A-Za-z0-9@._+~:/-]+$"),
         ] {
             assert_eq!(package["properties"][identity]["pattern"], pattern);

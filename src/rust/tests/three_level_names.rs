@@ -59,9 +59,48 @@ fn malformed_levels_and_dependency_keys_are_refused() {
         "@acme/net/tls",
         "@acme.net.tls.extra",
         "acme.net.tls",
+        "@org.foo.net.tls",
+        "com.gitlab.foo.net.tls",
+        "org.foo.net.tls/client",
         "@acme.'n.t'.tls",
     ] {
         assert!(Manifest::parse(&manifest(THREE, key)).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn domains_and_code_host_accounts_work_in_manifests_and_lockfiles() {
+    for (org, name) in [
+        ("org.foo", "org.foo.net.http_cli"),
+        ("@com.gitlab.foo", "@com.gitlab.foo.net.http_cli"),
+    ] {
+        let levels = THREE.replace("acme", org);
+        let parsed = Manifest::parse(&manifest(&levels, name)).expect(name);
+        assert_eq!(parsed.full_name(), name);
+        let lock = Lockfile::parse(&format!("version = 1\n\n{}", entry(&levels, ""))).unwrap();
+        let locked = lock.find_by_name(name).expect(name);
+        assert_eq!(locked.mirror_coordinate().org, org);
+
+        // A two-level name has no project, so it cannot have such an owner.
+        let two = TWO.replace("acme", org);
+        assert!(Manifest::parse(&manifest(&two, name)).is_err());
+        assert!(Lockfile::parse(&format!("version = 1\n\n{}", entry(&two, ""))).is_err());
+    }
+    let long = format!("org.{0}.{0}.{0}.too-long-now", "a".repeat(63));
+    for org in [
+        "@org.foo",
+        "com.gitlab.foo",
+        "org.codeberg.foo",
+        "org.foo_",
+        &long,
+    ] {
+        let levels = THREE.replace("acme", org);
+        assert!(
+            Manifest::parse(&manifest(&levels, "acme/tls")).is_err(),
+            "{org}"
+        );
+        let lock = format!("version = 1\n\n{}", entry(&levels, ""));
+        assert!(Lockfile::parse(&lock).is_err(), "{org}");
     }
 }
 

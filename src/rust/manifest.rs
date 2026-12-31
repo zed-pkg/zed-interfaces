@@ -8,7 +8,9 @@ use crate::native_host::{NativeHost, ReleaseChannel, UniversalHost};
 use crate::nix::NixExportSection;
 use crate::other_registry::{OTHER_REGISTRIES, is_other_registry_name, other_registry_spelling};
 use crate::other_version::validate_other_registry_requirement;
-use crate::package_name::{PackageName, is_package_name_part, package_identity};
+use crate::package_name::{
+    PACKAGE_OWNER_PATTERN, PackageName, is_package_name_part, is_package_owner, package_identity,
+};
 use crate::source::{ArtifactsSection, validate_artifacts_section};
 use crate::vcs::Vcs;
 use crate::version::{Requirement, VersionScheme};
@@ -186,8 +188,10 @@ impl CodebaseKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageSection {
-    /// Namespace the package is published under. Lowercase slug.
-    #[schemars(length(min = 1), regex(pattern = r"^[a-z0-9][a-z0-9_-]*$"))]
+    /// Owner the package is published under: `foo` for the GitHub account foo,
+    /// `org.foo` for the domain foo.org, `@com.gitlab.foo` for the GitLab
+    /// account foo. A two-level package allows only the first.
+    #[schemars(length(min = 1), regex(pattern = PACKAGE_OWNER_PATTERN))]
     pub org: String,
     /// Middle level of a three-level name, `@org.project.name`. Absent for an
     /// older two-level `org/name` package, whose levels allow no underscore.
@@ -1901,12 +1905,16 @@ impl OverridesSection {
 
 #[derive(Debug, thiserror::Error)]
 pub enum ManifestError {
-    #[error("invalid org slug `{0}`: must match [a-z0-9][a-z0-9-]*[a-z0-9]")]
+    #[error(
+        "invalid org `{0}`: write `foo` for the GitHub account foo; with a project, also `org.foo` for the domain foo.org or `@com.gitlab.foo` for an account at another code host"
+    )]
     InvalidOrg(String),
     #[error(
         "invalid project `{0}`: must be 1 to 64 lowercase letters, digits, `-` or `_`, starting with a letter or digit"
     )]
     InvalidProject(String),
+    #[error(transparent)]
+    InvalidPackageName(#[from] crate::package_name::PackageNameError),
     #[error("invalid package name `{0}`: must match [a-z0-9][a-z0-9-]*[a-z0-9]")]
     InvalidName(String),
     #[error("invalid version `{0}`: {1}")]
@@ -1998,11 +2006,11 @@ fn accepted_key_hint(key: &str) -> String {
     }
 }
 
-/// True for a well-formed dependency key: `@org.project.name`, the older
+/// True for a well-formed dependency key: a [`PackageName`], the older
 /// two-level `org/name`, or a package of another registry under its exact
 /// name, such as `npm/@types/node`.
 pub fn is_dependency_key(key: &str) -> bool {
-    if key.starts_with('@') {
+    if !key.contains('/') {
         return PackageName::parse(key).is_ok();
     }
     let mut parts = key.splitn(2, '/');
@@ -2260,7 +2268,12 @@ impl Manifest {
         } else {
             is_slug
         };
-        if !valid_level(&self.package.org) {
+        let valid_org = if self.package.project.is_some() {
+            is_package_owner
+        } else {
+            is_slug
+        };
+        if !valid_org(&self.package.org) {
             return Err(ManifestError::InvalidOrg(self.package.org.clone()));
         }
         if let Some(project) = &self.package.project
@@ -2270,6 +2283,12 @@ impl Manifest {
         }
         if !valid_level(&self.package.name) {
             return Err(ManifestError::InvalidName(self.package.name.clone()));
+        }
+        // Each part is fine here, so this refuses only a name that is too long.
+        if self.package.project.is_some()
+            && let Err(error) = PackageName::parse(&self.full_name())
+        {
+            return Err(ManifestError::InvalidPackageName(error));
         }
         self.package
             .version_scheme
