@@ -243,6 +243,7 @@ fn lockfile_roundtrip() {
         mirrors: Vec::new(),
         signed_by: None,
         signing_key: None,
+        owner_id: None,
         unverified: false,
     });
 
@@ -251,6 +252,33 @@ fn lockfile_roundtrip() {
     let reparsed = Lockfile::parse(&text).unwrap();
     assert_eq!(lock, reparsed);
     assert!(reparsed.find("acme", "http-kit").is_some());
+}
+
+#[test]
+fn owner_id_is_optional_and_kept() {
+    let entry = r#"version = 1
+
+[[package]]
+org = "acme"
+name = "http-kit"
+version = "1.2.0"
+sha256 = "abababababababababababababababababababababababababababababababab"
+size = 4096
+format = "tar.gz"
+vcs_tag = "v1.2.0"
+vcs_commit = "deadbeef"
+source = "https://registry.zpkg.net"
+"#;
+    let old = Lockfile::parse(entry).unwrap();
+    assert_eq!(old.packages[0].owner_id, None);
+    assert!(!old.to_toml_string().unwrap().contains("owner_id"));
+
+    let new = Lockfile::parse(&format!("{entry}owner_id = \"org-1\"\n")).unwrap();
+    assert_eq!(new.packages[0].owner_id.as_deref(), Some("org-1"));
+    assert_eq!(
+        Lockfile::parse(&new.to_toml_string().unwrap()).unwrap(),
+        new
+    );
 }
 
 #[test]

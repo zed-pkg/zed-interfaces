@@ -24,6 +24,13 @@
     "org": {
       "type": "string"
     },
+    "owner_id": {
+      "description": "The registry's id for whoever held the organization when this version\nwas published. It changes when the organization changes hands. Compare\nit only for equality. Absent when the registry does not say.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "project": {
       "description": "Middle level of `@org.project.name`; absent for a two-level package.",
       "type": [

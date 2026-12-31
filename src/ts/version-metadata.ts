@@ -26,6 +26,8 @@ export interface VersionMetadata {
   readonly mirrors?: readonly MirrorDescriptorV1[];
   readonly name: string;
   readonly org: string;
+  /** The registry's id for whoever held the organization when this version was published. It changes when the organization changes hands. Compare it only for equality. Absent when the registry does not say. */
+  readonly owner_id?: string | null;
   /** Middle level of `@org.project.name`; absent for a two-level package. */
   readonly project?: string | null;
   /** RFC 3339 time that the publisher wrote. Signatures cover it, so a registry never changes it. */

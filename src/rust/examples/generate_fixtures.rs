@@ -125,6 +125,7 @@ fn main() {
                 download_url: "/v1/artifacts/abc".into(),
                 published_at: "2026-08-06T00:00:00Z".into(),
                 registry_received_at: Some("2026-08-06T00:00:01Z".into()),
+                owner_id: Some("0b5c1f0e-6a51-4b0e-9a63-1f1f3c1f7d11".into()),
                 format: ArtifactFormat::TarGz,
                 yanked: false,
                 mirrors: Vec::new(),
