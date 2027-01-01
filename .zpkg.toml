@@ -18,6 +18,15 @@ include_readme = true
 tag_format = "v{version}"
 smoke_test = "test -f \"$ZED_PKG_TEST_TARGET/schemas/index.json\" && test -f \"$ZED_PKG_TEST_TARGET/src/rust/Cargo.toml\" && test -f \"$ZED_PKG_TEST_TARGET/src/dart/lib/zed_interfaces.dart\" && test -f \"$ZED_PKG_TEST_TARGET/src/ts/index.ts\""
 exclude = [
+  # For working on this repository, not for using the package.
+  ".claude/**",
+  ".gemini/**",
+  ".openai/**",
+  ".githooks/**",
+  ".ore/**",
+  ".ores-lint/**",
+  "**/agents.md",
+  "**/AGENTS.md",
   ".env",
   ".env.*",
   ".direnv/**",
