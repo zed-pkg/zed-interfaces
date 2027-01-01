@@ -20,6 +20,7 @@ fn package(revision: Option<&str>) -> LockedPackage {
         mirrors: Vec::new(),
         signed_by: None,
         signing_key: None,
+        owner_id: None,
         unverified: false,
     }
 }

@@ -111,6 +111,10 @@ pub struct LockedPackage {
     /// was resolved. Frozen restores do not re-verify signatures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub signing_key: Option<String>,
+    /// `owner_id` of the locked version. An update to a version with another
+    /// one means that the organization changed hands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<String>,
     /// True when this version was found on GitHub while the registry was
     /// down, and the person allowed that. The registry never vouched for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -617,6 +621,7 @@ source = "file:///tmp/registry"
             mirrors: Vec::new(),
             signed_by: None,
             signing_key: None,
+            owner_id: None,
             unverified: false,
         }
     }

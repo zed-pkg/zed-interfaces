@@ -60,6 +60,7 @@ class VersionMetadata {
     this.mirrors,
     required this.name,
     required this.org,
+    this.ownerId,
     this.project,
     required this.publishedAt,
     this.registryReceivedAt,
@@ -80,6 +81,7 @@ class VersionMetadata {
     mirrors: (json['mirrors'] as List<dynamic>?)?.map((e) => MirrorDescriptorV1.fromJson(e as Map<String, dynamic>)).toList(),
     name: json['name'] as String,
     org: json['org'] as String,
+    ownerId: json['owner_id'] as String?,
     project: json['project'] as String?,
     publishedAt: json['published_at'] as String,
     registryReceivedAt: json['registry_received_at'] as String?,
@@ -107,6 +109,11 @@ class VersionMetadata {
   final String name;
 
   final String org;
+
+  /// The registry's id for whoever held the organization when this version was published. It
+  /// changes when the organization changes hands. Compare it only for equality. Absent when
+  /// the registry does not say.
+  final String? ownerId;
 
   /// Middle level of `@org.project.name`; absent for a two-level package.
   final String? project;
@@ -141,6 +148,7 @@ class VersionMetadata {
     'mirrors': mirrors?.map((e) => e.toJson()).toList(),
     'name': name,
     'org': org,
+    'owner_id': ownerId,
     'project': project,
     'published_at': publishedAt,
     'registry_received_at': registryReceivedAt,

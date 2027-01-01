@@ -212,6 +212,11 @@ pub struct VersionMetadata {
     /// is, because a publisher could date `published_at` back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry_received_at: Option<String>,
+    /// The registry's id for whoever held the organization when this version
+    /// was published. It changes when the organization changes hands. Compare
+    /// it only for equality. Absent when the registry does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_id: Option<String>,
     #[serde(default)]
     pub yanked: bool,
     /// Alternate fetch locations (public R2, GitHub Release) so a client that
