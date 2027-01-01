@@ -135,6 +135,7 @@ fn duplicate_native_keys_fail_during_write_and_parse() {
         packages: Vec::new(),
         native_dependencies: vec![first, second],
         tools: Vec::new(),
+        build_packages: Vec::new(),
         nix_adapters: Vec::new(),
     };
 
@@ -188,6 +189,7 @@ fn embedded_lock_preserves_native_validation_errors() {
         packages: Vec::new(),
         native_dependencies: vec![invalid],
         tools: Vec::new(),
+        build_packages: Vec::new(),
         nix_adapters: Vec::new(),
     };
     assert!(matches!(

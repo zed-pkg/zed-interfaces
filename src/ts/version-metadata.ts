@@ -18,7 +18,17 @@ export interface DetachedSignatureV1 {
   readonly signature_multibase: string;
 }
 
+/** Results of the registry's checks of one version. The values are open: a client ignores those it doesn't know. */
+export interface VersionChecks {
+  /** `another_holder` when the account or domain that the organization is named after belonged to somebody else by then. */
+  readonly name?: string | null;
+  /** What is known about the source repository. */
+  readonly repository?: string | null;
+}
+
 export interface VersionMetadata {
+  /** What the registry found out about the version when it was published. Nobody signs it. Absent when the registry does not say. */
+  readonly checks?: VersionChecks | null;
   /** Absolute or registry-relative URL the artifact can be fetched from. */
   readonly download_url: string;
   readonly format?: ArtifactFormat;

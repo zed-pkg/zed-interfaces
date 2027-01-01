@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,9 @@ use crate::package_name::{
 
 type NativeDependencyKey = (NativeRegistry, String);
 type NixAdapterKey = (String, String, String, Option<String>, u8, String, String);
+
+/// More build packages than any project needs.
+const MAX_BUILD_PACKAGES: usize = 1000;
 
 const ARTIFACT_REVISION_PREFIX: &str = "artifact-sha256:";
 
@@ -44,6 +47,15 @@ pub struct Lockfile {
     /// identical: one immutable artifact, addressed by sha256.
     #[serde(default, rename = "tool", skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<LockedPackage>,
+    /// Exact pins for the `[build-dependencies]` of packages. They are kept
+    /// apart from `package` because they are never placed in the project, and
+    /// because two packages can need different versions of one build tool.
+    #[serde(
+        default,
+        rename = "build-package",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub build_packages: Vec<LockedBuildPackage>,
     /// Exact source-aware npm/Cargo resolutions. This additive field keeps
     /// existing lockfile version 1 documents readable while newer writers can
     /// preserve native requirement translation and immutable artifact identity.
@@ -58,6 +70,20 @@ pub struct Lockfile {
     /// current consumers while allowing newer writers to preserve evidence.
     #[serde(default, rename = "nix-adapter", skip_serializing_if = "Vec::is_empty")]
     pub nix_adapters: Vec<NixAdapterRecord>,
+}
+
+/// One package that is installed only to build other packages.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LockedBuildPackage {
+    /// The packages whose `[build-dependencies]` lead here, directly or through
+    /// the dependencies of a build dependency. `acme/tool@1.0.0` is a version
+    /// locked in this file, as a package or a build package. `acme/app` without
+    /// a version is a package built from source in the project itself.
+    #[serde(rename = "for")]
+    #[schemars(length(min = 1))]
+    pub built_for: Vec<String>,
+    #[serde(flatten)]
+    pub package: LockedPackage,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -142,6 +168,10 @@ pub enum LockfileError {
         "`{0}` is locked both as an installed package and as a tool: a lockfile entry is one or the other"
     )]
     ConflictingToolIdentity(String),
+    #[error("duplicate locked build package `{0}`")]
+    DuplicateBuildPackage(String),
+    #[error("invalid locked build packages: {0}")]
+    InvalidBuildPackage(String),
     #[error("invalid native dependency provenance: {0}")]
     InvalidNativeDependency(String),
     #[error("duplicate native dependency key `{0}`")]
@@ -158,6 +188,7 @@ impl Default for Lockfile {
             version: Self::CURRENT_VERSION,
             packages: Vec::new(),
             tools: Vec::new(),
+            build_packages: Vec::new(),
             native_dependencies: Vec::new(),
             nix_adapters: Vec::new(),
         }
@@ -173,6 +204,7 @@ impl Lockfile {
         lockfile.validate_version()?;
         lockfile.validate_packages()?;
         lockfile.validate_tools()?;
+        lockfile.validate_build_packages()?;
         lockfile.validate_native_dependencies()?;
         lockfile.validate_nix_adapters()?;
         Ok(lockfile)
@@ -184,6 +216,7 @@ impl Lockfile {
         normalized.normalize_missing_package_revisions()?;
         normalized.validate_packages()?;
         normalized.validate_tools()?;
+        normalized.validate_build_packages()?;
         normalized.validate_native_dependencies()?;
         normalized.validate_nix_adapters()?;
         normalized
@@ -192,6 +225,13 @@ impl Lockfile {
         normalized
             .tools
             .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+        normalized.build_packages.sort_by(|left, right| {
+            (left.package.sort_key(), &left.package.version)
+                .cmp(&(right.package.sort_key(), &right.package.version))
+        });
+        for entry in &mut normalized.build_packages {
+            entry.built_for.sort();
+        }
         normalized
             .native_dependencies
             .sort_by_key(native_dependency_key);
@@ -235,6 +275,18 @@ impl Lockfile {
         self.tools.push(tool);
         self.tools
             .sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+    }
+
+    /// The packages locked to build `parent`, written as in
+    /// [`LockedBuildPackage::built_for`].
+    pub fn build_packages_for<'a>(
+        &'a self,
+        parent: &'a str,
+    ) -> impl Iterator<Item = &'a LockedPackage> {
+        self.build_packages
+            .iter()
+            .filter(move |entry| entry.built_for.iter().any(|name| name == parent))
+            .map(|entry| &entry.package)
     }
 
     /// Return one exact native resolution by source registry and package name.
@@ -292,7 +344,11 @@ impl Lockfile {
     }
 
     fn normalize_missing_package_revisions(&mut self) -> Result<(), LockfileError> {
-        for package in self.packages.iter_mut().chain(self.tools.iter_mut()) {
+        for package in self.packages.iter_mut().chain(self.tools.iter_mut()).chain(
+            self.build_packages
+                .iter_mut()
+                .map(|entry| &mut entry.package),
+        ) {
             if package.vcs_commit.is_some() {
                 continue;
             }
@@ -337,6 +393,87 @@ impl Lockfile {
         Ok(())
     }
 
+    /// Build packages are held to the same rules as packages, because their
+    /// code runs during a build.
+    fn validate_build_packages(&self) -> Result<(), LockfileError> {
+        let broken = |reason: String| Err(LockfileError::InvalidBuildPackage(reason));
+        if self.build_packages.len() > MAX_BUILD_PACKAGES {
+            return broken(format!("more than {MAX_BUILD_PACKAGES} entries"));
+        }
+        let locked = || self.packages.iter().chain(&self.tools);
+        let locked_names: BTreeSet<String> = locked().map(LockedPackage::full_name).collect();
+        let mut versions: BTreeMap<String, &str> = locked()
+            .map(|package| (package.name_and_version(), package.sha256.as_str()))
+            .collect();
+        let mut seen = BTreeSet::new();
+        for entry in &self.build_packages {
+            let package = &entry.package;
+            validate_locked_entries(
+                std::slice::from_ref(package),
+                LockfileError::DuplicateBuildPackage,
+            )?;
+            let key = package.name_and_version();
+            if !seen.insert(key.clone()) {
+                return Err(LockfileError::DuplicateBuildPackage(key));
+            }
+            if let Some(other) = versions.insert(key.clone(), &package.sha256)
+                && other != package.sha256
+            {
+                return broken(format!("`{key}` is locked with two different hashes"));
+            }
+        }
+
+        // What each build needs, by parent.
+        let mut builds: BTreeMap<&str, BTreeMap<String, String>> = BTreeMap::new();
+        for entry in &self.build_packages {
+            let package = &entry.package;
+            let key = package.name_and_version();
+            if entry.built_for.is_empty() {
+                return broken(format!("`{key}` is for no package"));
+            }
+            for parent in &entry.built_for {
+                if !versions.contains_key(parent) && !is_full_name(parent) {
+                    return broken(format!("`{key}` is for `{parent}`, which is not locked"));
+                }
+                // Only source in the project has no version.
+                if locked_names.contains(parent) {
+                    return broken(format!(
+                        "`{key}` is for `{parent}`, which is locked and needs its version here"
+                    ));
+                }
+                if builds
+                    .entry(parent)
+                    .or_default()
+                    .insert(package.full_name(), key.clone())
+                    .is_some()
+                {
+                    return broken(format!(
+                        "`{}` is locked twice for `{parent}`",
+                        package.full_name()
+                    ));
+                }
+            }
+        }
+        // Take away what can be built until nothing is left.
+        loop {
+            let ready: BTreeSet<&str> = builds
+                .iter()
+                .filter(|(_, needs)| needs.values().all(|key| !builds.contains_key(key.as_str())))
+                .map(|(parent, _)| *parent)
+                .collect();
+            if ready.is_empty() {
+                break;
+            }
+            builds.retain(|parent, _| !ready.contains(parent));
+        }
+        if let Some(parent) = builds.keys().next() {
+            return broken(format!(
+                "a package is needed to build itself, near `{parent}`"
+            ));
+        }
+        Ok(())
+    }
+
     fn validate_native_dependencies(&self) -> Result<(), LockfileError> {
         let mut seen = BTreeSet::new();
         for dependency in &self.native_dependencies {
@@ -367,6 +504,13 @@ impl Lockfile {
             }
         }
         Ok(())
+    }
+}
+
+fn is_full_name(name: &str) -> bool {
+    match name.split_once('/') {
+        Some((org, name)) => is_slug(org) && is_slug(name),
+        None => PackageName::parse(name).is_ok(),
     }
 }
 
@@ -456,6 +600,11 @@ impl LockedPackage {
     /// is found by its [`full_name`](Self::full_name).
     fn is_two_level(&self, org: &str, name: &str) -> bool {
         self.project.is_none() && self.org == org && self.name == name
+    }
+
+    /// The name a build package uses for this version, `acme/tool@1.0.0`.
+    pub fn name_and_version(&self) -> String {
+        format!("{}@{}", self.full_name(), self.version)
     }
 
     fn sort_key(&self) -> (&str, Option<&str>, &str) {
@@ -802,6 +951,7 @@ source = "file:///tmp/registry"
             packages: vec![package_without_commit(digest)],
             native_dependencies: Vec::new(),
             tools: Vec::new(),
+            build_packages: Vec::new(),
             nix_adapters: Vec::new(),
         };
         let serialized = lock.to_toml_string().unwrap();
@@ -825,6 +975,7 @@ source = "file:///tmp/registry"
                 packages: vec![package_without_commit(digest)],
                 native_dependencies: Vec::new(),
                 tools: Vec::new(),
+                build_packages: Vec::new(),
                 nix_adapters: Vec::new(),
             };
             let error = lock.to_toml_string().unwrap_err().to_string();
