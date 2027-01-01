@@ -400,9 +400,9 @@ impl Lockfile {
         if self.build_packages.len() > MAX_BUILD_PACKAGES {
             return broken(format!("more than {MAX_BUILD_PACKAGES} entries"));
         }
-        let mut versions: BTreeMap<String, &str> = self
-            .packages
-            .iter()
+        let locked = || self.packages.iter().chain(&self.tools);
+        let locked_names: BTreeSet<String> = locked().map(LockedPackage::full_name).collect();
+        let mut versions: BTreeMap<String, &str> = locked()
             .map(|package| (package.name_and_version(), package.sha256.as_str()))
             .collect();
         let mut seen = BTreeSet::new();
@@ -435,6 +435,12 @@ impl Lockfile {
                 if !versions.contains_key(parent) && !is_full_name(parent) {
                     return broken(format!("`{key}` is for `{parent}`, which is not locked"));
                 }
+                // Only source in the project has no version.
+                if locked_names.contains(parent) {
+                    return broken(format!(
+                        "`{key}` is for `{parent}`, which is locked and needs its version here"
+                    ));
+                }
                 if builds
                     .entry(parent)
                     .or_default()
@@ -450,7 +456,7 @@ impl Lockfile {
         }
         // Take away what can be built until nothing is left.
         loop {
-            let ready: Vec<&str> = builds
+            let ready: BTreeSet<&str> = builds
                 .iter()
                 .filter(|(_, needs)| needs.values().all(|key| !builds.contains_key(key.as_str())))
                 .map(|(parent, _)| *parent)

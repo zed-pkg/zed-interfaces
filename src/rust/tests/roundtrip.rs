@@ -284,8 +284,8 @@ source = "https://registry.zpkg.net"
 #[test]
 fn build_packages_are_locked_for_their_parents() {
     let entry = |built_for: &str, name: &str, version: &str| {
-        let table = if built_for == "package" {
-            "[[package]]".to_string()
+        let table = if matches!(built_for, "package" | "tool") {
+            format!("[[{built_for}]]")
         } else {
             format!("[[build-package]]\nfor = [{built_for}]")
         };
@@ -313,6 +313,9 @@ owner_id = "org-1"
         entry("\"acme/tool@1.0.0\", \"@acme.net.app\"", "gen", "1.0.0"),
         entry("\"acme/app\"", "gen", "2.0.0"),
         entry("\"acme/gen@1.0.0\"", "lexer", "3.0.0"),
+        // A tool of the project can need a build too.
+        entry("tool", "cli", "1.0.0"),
+        entry("\"acme/cli@1.0.0\"", "gen", "3.0.0"),
     ]
     .concat();
     let lock = Lockfile::parse(&text).unwrap();
@@ -331,7 +334,7 @@ owner_id = "org-1"
 
     let written = lock.to_toml_string().unwrap();
     let again = Lockfile::parse(&written).unwrap();
-    assert_eq!(again.build_packages.len(), 3);
+    assert_eq!(again.build_packages.len(), 4);
     assert_eq!(again.to_toml_string().unwrap(), written);
 
     let tool = "\"acme/tool@1.0.0\"";
@@ -342,6 +345,15 @@ owner_id = "org-1"
             entry(tool, "tool", "1.0.0").replace("ab", "cd"),
             "two different hashes",
         ),
+        (
+            entry(tool, "cli", "1.0.0").replace("ab", "cd"),
+            "two different hashes",
+        ),
+        (
+            entry("\"acme/tool\"", "other", "1.0.0"),
+            "needs its version",
+        ),
+        (entry("\"acme/cli\"", "other", "1.0.0"), "needs its version"),
         (entry("", "other", "1.0.0"), "for no package"),
         (entry("\"../up\"", "other", "1.0.0"), "not locked"),
         (entry("\"acme/tool@2.0.0\"", "other", "1.0.0"), "not locked"),
