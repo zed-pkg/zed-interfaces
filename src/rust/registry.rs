@@ -234,7 +234,7 @@ pub struct VersionMetadata {
 macro_rules! full_name {
     ($($model:ty),+ $(,)?) => {$(
         impl $model {
-            /// `@org.project.name`, or `org/name` for a two-level package.
+            /// The name with its owner's marker; see [`crate::package_name::package_identity`].
             pub fn full_name(&self) -> String {
                 crate::package_name::package_identity(
                     &self.org,

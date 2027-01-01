@@ -746,9 +746,9 @@
           "type": "string"
         },
         "org": {
-          "description": "Namespace the package is published under. Lowercase slug.",
+          "description": "Owner the package is published under: `foo` for the GitHub account foo,\n`org.foo` for the domain foo.org, `@com.gitlab.foo` for the GitLab\naccount foo. A two-level package allows only the first.",
           "minLength": 1,
-          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "pattern": "^(?:[a-z0-9][a-z0-9_-]*|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+|@(?:com\\.gitlab|org\\.bitbucket|com\\.github)\\.[a-z0-9][a-z0-9_-]{0,63})$",
           "type": "string"
         },
         "project": {
