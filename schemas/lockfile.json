@@ -4,6 +4,13 @@
   "description": "The `.zpkg.lock` file written next to `.zpkg.toml` after resolution.\n\nSerialized as TOML with one `[[package]]` table per locked Zed package,\noptional `[[native-dependency]]` tables for exact npm/Cargo resolutions,\nand optional `[[nix-adapter]]` tables for completed Nix translations.\nEvery entry pins exact immutable identity so frozen restore never needs to\nreinterpret a native range or repeat an environment translation.",
   "type": "object",
   "properties": {
+    "build-package": {
+      "description": "Exact pins for the `[build-dependencies]` of packages. They are kept\napart from `package` because they are never placed in the project, and\nbecause two packages can need different versions of one build tool.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LockedBuildPackage"
+      }
+    },
     "native-dependency": {
       "description": "Exact source-aware npm/Cargo resolutions. This additive field keeps\nexisting lockfile version 1 documents readable while newer writers can\npreserve native requirement translation and immutable artifact identity.",
       "type": "array",
@@ -49,6 +56,122 @@
       "enum": [
         "tar.gz",
         "zip"
+      ]
+    },
+    "LockedBuildPackage": {
+      "description": "One package that is installed only to build other packages.",
+      "type": "object",
+      "properties": {
+        "for": {
+          "description": "The packages whose `[build-dependencies]` lead here, directly or through\nthe dependencies of a build dependency. `acme/tool@1.0.0` is a version\nlocked in this file, as a package or a build package. `acme/app` without\na version is a package built from source in the project itself.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "format": {
+          "description": "Explicit archive format. A missing value must never be inferred during\na frozen install because the format is part of immutable artifact identity.",
+          "$ref": "#/$defs/ArtifactFormat"
+        },
+        "mirrors": {
+          "description": "Public mirrors recorded at lock time so a frozen restore can retry\nwithout the registry host.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MirrorDescriptorV1"
+          }
+        },
+        "name": {
+          "description": "The package's own name. For another registry in place of the org, the\nexact name there, such as `@types/node`.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9@._+~:/-]+$"
+        },
+        "org": {
+          "description": "Owner of the package, or the id of another registry. See\n[`PackageName::org`].",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?:[a-z0-9][a-z0-9_-]*|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+|@(?:com\\.gitlab|org\\.bitbucket|com\\.github)\\.[a-z0-9][a-z0-9_-]{0,63})$"
+        },
+        "owner_id": {
+          "description": "`owner_id` of the locked version. An update to a version with another\none means that the organization changed hands.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "Middle level of a three-level name, `@org.project.name`. Absent for an\nolder two-level `org/name` package, whose levels allow no underscore.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "sha256": {
+          "description": "Canonical lowercase hex sha256 of the artifact archive; also its store address.",
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 64,
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signed_by": {
+          "description": "Publisher key id that signed the version metadata, when present.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "signing_key": {
+          "description": "Publisher public key (multibase) pinned the first time this package\nwas resolved. Frozen restores do not re-verify signatures.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "description": "Artifact size in bytes. Zero-byte package artifacts are invalid.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 1
+        },
+        "source": {
+          "description": "Base URL of the registry the artifact was resolved from.",
+          "type": "string",
+          "minLength": 1
+        },
+        "unverified": {
+          "description": "True when this version was found on GitHub while the registry was\ndown, and the person allowed that. The registry never vouched for it.",
+          "type": "boolean"
+        },
+        "vcs_commit": {
+          "description": "Exact immutable source revision associated with the published artifact.\nThe optional Rust representation preserves API compatibility for\nbuilders. Parsing and JSON Schema validation require an explicit value;\nthe canonical writer upgrades a legacy in-memory `None` to the exact\ncontent-addressed `artifact-sha256:<digest>` revision before emission.",
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 7,
+          "pattern": "^[A-Za-z0-9._+:/-]+$"
+        },
+        "vcs_tag": {
+          "description": "VCS tag the version was published from, e.g. `v1.2.0`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "for",
+        "org",
+        "name",
+        "version",
+        "sha256",
+        "size",
+        "format",
+        "vcs_tag",
+        "vcs_commit",
+        "source"
       ]
     },
     "LockedPackage": {

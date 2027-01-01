@@ -282,6 +282,89 @@ source = "https://registry.zpkg.net"
 }
 
 #[test]
+fn build_packages_are_locked_for_their_parents() {
+    let entry = |built_for: &str, name: &str, version: &str| {
+        let table = if built_for == "package" {
+            "[[package]]".to_string()
+        } else {
+            format!("[[build-package]]\nfor = [{built_for}]")
+        };
+        format!(
+            r#"
+{table}
+org = "acme"
+name = "{name}"
+version = "{version}"
+sha256 = "{}"
+size = 1
+format = "tar.gz"
+vcs_tag = "v1"
+vcs_commit = "deadbeef"
+source = "https://registry.zpkg.net"
+owner_id = "org-1"
+"#,
+            "ab".repeat(32)
+        )
+    };
+    let text = [
+        "version = 1\n".to_string(),
+        entry("package", "tool", "1.0.0"),
+        // The project's own source has no version here.
+        entry("\"acme/tool@1.0.0\", \"@acme.net.app\"", "gen", "1.0.0"),
+        entry("\"acme/app\"", "gen", "2.0.0"),
+        entry("\"acme/gen@1.0.0\"", "lexer", "3.0.0"),
+    ]
+    .concat();
+    let lock = Lockfile::parse(&text).unwrap();
+    let locked = |parent: &str| {
+        lock.build_packages_for(parent)
+            .map(|package| package.name_and_version())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(locked("acme/tool@1.0.0"), ["acme/gen@1.0.0"]);
+    assert_eq!(locked("@acme.net.app"), ["acme/gen@1.0.0"]);
+    assert_eq!(locked("acme/app"), ["acme/gen@2.0.0"]);
+    assert_eq!(locked("acme/gen@1.0.0"), ["acme/lexer@3.0.0"]);
+    assert!(locked("acme/gen@2.0.0").is_empty());
+    // They are not packages of the project.
+    assert_eq!(lock.packages.len(), 1);
+
+    let written = lock.to_toml_string().unwrap();
+    let again = Lockfile::parse(&written).unwrap();
+    assert_eq!(again.build_packages.len(), 3);
+    assert_eq!(again.to_toml_string().unwrap(), written);
+
+    let tool = "\"acme/tool@1.0.0\"";
+    for (bad, reason) in [
+        (entry(tool, "gen", "1.1.0"), "locked twice for"),
+        (entry("\"acme/app\"", "gen", "1.0.0"), "duplicate"),
+        (
+            entry(tool, "tool", "1.0.0").replace("ab", "cd"),
+            "two different hashes",
+        ),
+        (entry("", "other", "1.0.0"), "for no package"),
+        (entry("\"../up\"", "other", "1.0.0"), "not locked"),
+        (entry("\"acme/tool@2.0.0\"", "other", "1.0.0"), "not locked"),
+        (
+            entry("\"acme/lexer@3.0.0\"", "tool", "1.0.0"),
+            "build itself",
+        ),
+        (entry("\"acme/new@1.0.0\"", "new", "1.0.0"), "build itself"),
+        (
+            entry(tool, "other", "1.0.0").replace("size = 1", "size = 0"),
+            "size",
+        ),
+    ] {
+        let error = Lockfile::parse(&format!("{text}{bad}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(reason), "{error}\n{bad}");
+    }
+    let empty = Lockfile::default().to_toml_string().unwrap();
+    assert!(!empty.contains("build"), "{empty}");
+}
+
+#[test]
 fn excludes_respect_include_readme() {
     let with_readme_stripped = effective_excludes(&[], false);
     assert!(with_readme_stripped.iter().any(|p| p == "README*"));
