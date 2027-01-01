@@ -3,6 +3,17 @@
   "title": "VersionMetadata",
   "type": "object",
   "properties": {
+    "checks": {
+      "description": "What the registry found out about the version when it was published.\nNobody signs it. Absent when the registry does not say.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VersionChecks"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "download_url": {
       "description": "Absolute or registry-relative URL the artifact can be fetched from.",
       "type": "string"
@@ -210,6 +221,26 @@
         "metadata": {
           "type": "boolean",
           "default": true
+        }
+      }
+    },
+    "VersionChecks": {
+      "description": "Results of the registry's checks of one version. The values are open: a\nclient ignores those it doesn't know.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "`another_holder` when the account or domain that the organization is\nnamed after belonged to somebody else by then.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository": {
+          "description": "What is known about the source repository.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       }
     }

@@ -1119,3 +1119,29 @@ fn default_excludes_prune_root_tests_and_the_polyglot_rust_slice() {
         "the polyglot Rust slice's tests must not be published either"
     );
 }
+
+#[test]
+fn version_checks_are_optional_and_open() {
+    use zed_interfaces::registry::{VersionChecks, VersionMetadata};
+
+    let read = |checks: &str| -> VersionMetadata {
+        serde_json::from_str(&format!(
+            r#"{{"org": "acme", "name": "kit", "version": "1.0.0", "sha256": "{}", "size": 1,
+                "vcs_tag": "v1.0.0", "download_url": "x", "published_at": "2027-01-01T00:00:00Z"{checks}}}"#,
+            "ab".repeat(32)
+        ))
+        .unwrap()
+    };
+    let old = read("");
+    assert_eq!(old.checks, None);
+    assert!(!serde_json::to_string(&old).unwrap().contains("checks"));
+
+    let new = read(
+        r#", "checks": {"repository": "none", "name": "something_new", "signatures": "unchecked"}"#,
+    );
+    let expected = VersionChecks {
+        repository: Some("none".into()),
+        name: Some("something_new".into()),
+    };
+    assert_eq!(new.checks, Some(expected));
+}

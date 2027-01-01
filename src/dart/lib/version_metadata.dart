@@ -53,8 +53,35 @@ class DetachedSignatureV1 {
   };
 }
 
+/// Results of the registry's checks of one version. The values are open: a client ignores
+/// those it doesn't know.
+class VersionChecks {
+  const VersionChecks({
+    this.name,
+    this.repository,
+  });
+
+  factory VersionChecks.fromJson(Map<String, dynamic> json) => VersionChecks(
+    name: json['name'] as String?,
+    repository: json['repository'] as String?,
+  );
+
+  /// `another_holder` when the account or domain that the organization is named after
+  /// belonged to somebody else by then.
+  final String? name;
+
+  /// What is known about the source repository.
+  final String? repository;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'name': name,
+    'repository': repository,
+  };
+}
+
 class VersionMetadata {
   const VersionMetadata({
+    this.checks,
     required this.downloadUrl,
     this.format = ArtifactFormat.tarGz,
     this.mirrors,
@@ -74,6 +101,7 @@ class VersionMetadata {
   });
 
   factory VersionMetadata.fromJson(Map<String, dynamic> json) => VersionMetadata(
+    checks: json['checks'] == null ? null : VersionChecks.fromJson(json['checks'] as Map<String, dynamic>),
     downloadUrl: json['download_url'] as String,
     format: json['format'] == null
         ? ArtifactFormat.tarGz
@@ -95,6 +123,10 @@ class VersionMetadata {
         ? false
         : json['yanked'] as bool,
   );
+
+  /// What the registry found out about the version when it was published. Nobody signs it.
+  /// Absent when the registry does not say.
+  final VersionChecks? checks;
 
   /// Absolute or registry-relative URL the artifact can be fetched from.
   final String downloadUrl;
@@ -143,6 +175,7 @@ class VersionMetadata {
   final bool yanked;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
+    'checks': checks?.toJson(),
     'download_url': downloadUrl,
     'format': format.toJson(),
     'mirrors': mirrors?.map((e) => e.toJson()).toList(),

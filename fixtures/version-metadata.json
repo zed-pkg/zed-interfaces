@@ -1,5 +1,8 @@
 {
   "published": {
+    "checks": {
+      "repository": "none"
+    },
     "download_url": "/v1/artifacts/abc",
     "format": "tar.gz",
     "name": "http-kit",

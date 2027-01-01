@@ -188,6 +188,19 @@ pub struct PackageMetadata {
     pub signing_keys: Vec<crate::signing::PublisherKeyV1>,
 }
 
+/// Results of the registry's checks of one version. The values are open: a
+/// client ignores those it doesn't know.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct VersionChecks {
+    /// What is known about the source repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository: Option<String>,
+    /// `another_holder` when the account or domain that the organization is
+    /// named after belonged to somebody else by then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct VersionMetadata {
     pub org: String,
@@ -217,6 +230,10 @@ pub struct VersionMetadata {
     /// it only for equality. Absent when the registry does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_id: Option<String>,
+    /// What the registry found out about the version when it was published.
+    /// Nobody signs it. Absent when the registry does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<VersionChecks>,
     #[serde(default)]
     pub yanked: bool,
     /// Alternate fetch locations (public R2, GitHub Release) so a client that
