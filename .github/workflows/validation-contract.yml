@@ -2,10 +2,10 @@ name: validation-contract
 
 on:
   pull_request:
-    paths: ["validation/**", "scripts/check-validation-contract.py", ".github/workflows/validation-contract.yml"]
+    paths: ["validation/**", "scripts/check-validation-contract.ts", ".github/workflows/validation-contract.yml"]
   push:
     branches: [main]
-    paths: ["validation/**", "scripts/check-validation-contract.py", ".github/workflows/validation-contract.yml"]
+    paths: ["validation/**", "scripts/check-validation-contract.ts", ".github/workflows/validation-contract.yml"]
 
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: python3 scripts/check-validation-contract.py
-      - run: python3 -m json.tool validation/public-contracts.v1.json >/dev/null
-      - run: python3 -m json.tool validation/route-bindings.v1.json >/dev/null
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+      - run: node scripts/check-validation-contract.ts

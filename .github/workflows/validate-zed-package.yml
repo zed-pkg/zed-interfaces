@@ -354,22 +354,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          wrapper = Path(".github/workflows/zed-package.yml")
-          central = Path(".github/workflows/validate-zed-package.yml")
-          workflow = wrapper if wrapper.exists() else central
-          text = workflow.read_text()
-          assert "permissions:\n  contents: read" in text, workflow
-          forbidden_trigger = "pull_request" + "_target:"
-          assert forbidden_trigger not in text, workflow
-          actions = re.findall(r"^\s*uses:\s*(\S+)\s*$", text, re.MULTILINE)
-          assert actions, workflow
-          for action in actions:
-              assert re.search(r"@[0-9a-f]{40}$", action), action
-          PY
+          workflow=.github/workflows/zed-package.yml
+          [[ -e "$workflow" ]] || workflow=.github/workflows/validate-zed-package.yml
+          reject() {
+            echo "$workflow: $1" >&2
+            exit 1
+          }
+          text="$(cat "$workflow")"
+          [[ "$text" == *$'permissions:\n  contents: read'* ]] || reject 'permissions must be contents: read'
+          # Split, so that this check does not match its own source.
+          forbidden_trigger='pull_request''_target:'
+          [[ "$text" != *"$forbidden_trigger"* ]] || reject "must not use $forbidden_trigger"
+          actions="$(sed -nE 's/^[[:space:]]*uses:[[:space:]]*([^[:space:]]+)[[:space:]]*$/\1/p' <<< "$text")"
+          [[ -n "$actions" ]] || reject 'uses no actions'
+          while IFS= read -r action; do
+            [[ "$action" =~ @[0-9a-f]{40}$ ]] || reject "action is not pinned to a commit: $action"
+          done <<< "$actions"
 
       - name: Reject whitespace errors
         run: git diff --check
