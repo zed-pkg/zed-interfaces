@@ -5,6 +5,6 @@ Do not edit these files by hand. They are emitted from
 `scripts/generate-routes.py` (typed HTTP / TCP / WebSocket keys).
 
 ```sh
-python3 scripts/generate-zed-api-routes.py
-python3 scripts/generate-zed-api-routes.py --check
+node scripts/generate-zed-api-routes.ts
+node scripts/generate-zed-api-routes.ts --check
 ```

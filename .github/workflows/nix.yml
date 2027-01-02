@@ -10,7 +10,7 @@ on:
       - src/rust/examples/**
       - schemas/**
       - validation/**
-      - scripts/check-validation-contract.py
+      - scripts/check-validation-contract.ts
       - flake.nix
       - flake.lock
       - .nix/**
@@ -25,7 +25,7 @@ on:
       - src/rust/examples/**
       - schemas/**
       - validation/**
-      - scripts/check-validation-contract.py
+      - scripts/check-validation-contract.ts
       - flake.nix
       - flake.lock
       - .nix/**
